@@ -34,8 +34,7 @@ fn validate_rejects_duplicate_source() {
 
 #[test]
 fn validate_rejects_self_rule() {
-    let mut d = Settings::default();
-    d.rules = vec![Rule { source: s("en"), target: t("en-GB") }];
+    let d = Settings { rules: vec![Rule { source: s("en"), target: t("en-GB") }], ..Default::default() };
     let e = d.validate().unwrap_err();
     assert_eq!(e, SettingsError::SelfRule("en".into(), "en-GB".into()));
     assert_eq!(e.to_string(), "Rule en → en-GB translates a language into itself");
@@ -43,17 +42,14 @@ fn validate_rejects_self_rule() {
 
 #[test]
 fn validate_rejects_same_base_fallbacks() {
-    let mut d = Settings::default();
-    d.fallback_target = t("en-US");
-    d.fallback_target_alt = t("en-GB");
+    let d = Settings { fallback_target: t("en-US"), fallback_target_alt: t("en-GB"), ..Default::default() };
     assert_eq!(d.validate(), Err(SettingsError::FallbacksSameLanguage));
 }
 
 #[test]
 fn validate_rejects_debounce() {
     for v in [100, 6000] {
-        let mut d = Settings::default();
-        d.debounce_ms = v;
+        let d = Settings { debounce_ms: v, ..Default::default() };
         assert_eq!(d.validate(), Err(SettingsError::DebounceOutOfRange));
     }
 }
@@ -71,9 +67,7 @@ fn validate_rejects_incomplete_profile() {
 fn save_then_load_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("sub").join("settings.json");
-    let mut d = Settings::default();
-    d.debounce_ms = 900;
-    d.last_engine = Some("google".into());
+    let d = Settings { debounce_ms: 900, last_engine: Some("google".into()), ..Default::default() };
     save(&p, &d).unwrap();
     assert_eq!(load(&p), d);
     assert!(!dir.path().join("sub").join("settings.json.tmp").exists());
@@ -85,8 +79,7 @@ fn save_refuses_invalid_and_leaves_file_untouched() {
     let p = dir.path().join("settings.json");
     save(&p, &Settings::default()).unwrap();
     let before = std::fs::read(&p).unwrap();
-    let mut bad = Settings::default();
-    bad.debounce_ms = 1;
+    let bad = Settings { debounce_ms: 1, ..Default::default() };
     assert_eq!(save(&p, &bad), Err(SettingsError::DebounceOutOfRange));
     assert_eq!(std::fs::read(&p).unwrap(), before);
 }
