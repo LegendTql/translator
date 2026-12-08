@@ -197,6 +197,16 @@ missing block is appended at the end and a notice is shown ("a code block
 was moved to the end"). Placeholders split across streamed chunks must be
 handled (buffer until complete).
 
+**Inline code and bare URLs:** these stay in the text (replacing them with
+placeholders would strip the context LLMs need for good sentences).
+Protection is: the LLM prompt (below); `translate="no"` on `<code>` and on
+bare `http(s)://` URLs (wrapped by a regex before Markdown→HTML) for
+Google/DeepL. After every translation, each inline-code span of the input is
+checked for in the output; any that is missing or changed produces the
+notice "Some inline code may have changed: `…`". No automatic repair.
+File paths, commands and identifiers written *without* backticks are not
+protected beyond the LLM prompt (non-goal for v1: no heuristics).
+
 **LLM engines:** Markdown (with code-block placeholders) is sent as is. The
 system prompt adds: keep all Markdown syntax exactly; do not translate inline
 code, URLs, file paths, commands, identifiers, or placeholders; keep tables
@@ -273,7 +283,8 @@ LLM output cut off by the token limit keeps its text and shows
 
 ### 5.12 Testing priorities
 1. Code blocks byte-identical after translation with every engine
-   (mocked), including placeholders dropped or split across chunks.
+   (mocked), including placeholders dropped or split across chunks; the
+   inline-code check flags a changed span and stays quiet when all match.
 2. Markdown round trip through the HTML path: headings, nested lists,
    tables, links, emphasis mid-sentence, blockquotes; plain text with
    `_`, `*`, `\`, `#` unchanged.
@@ -299,7 +310,9 @@ and default Claude model; debounce timing; shortcuts; `fallback_target_alt`;
 credential-store keys; first-run defaults; target variants
 (`en-US`/`en-GB`/`zh-Hans`/`zh-Hant`); multiple OpenAI-compatible profiles;
 Copy = Markdown text, plus Copy formatted; Rendered/Markdown toggle; code
-blocks never translated (including comments); prose-only detection;
+blocks never translated (including comments); inline code protected by
+prompt / `translate="no"` plus a check-and-warn, no repair; bare URLs
+protected for Google/DeepL; unbackticked paths/commands unprotected; prose-only detection;
 dropping "also recognize" for v1; no syntax highlighting; remote images not
 loaded.
 
