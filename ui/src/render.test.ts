@@ -54,6 +54,17 @@ describe("renderMarkdown", () => {
     expect(el.querySelector("a")?.textContent).toBe("https://x.y/a.png");
   });
 
+  it("task_list_check_state_survives_as_text", () => {
+    const el = dom(renderMarkdown("- [x] Tests pass\n- [ ] Docs\n"));
+    expect(el.querySelector("input")).toBeNull();
+    expect([...el.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["☑ Tests pass", "☐ Docs"]);
+  });
+
+  it("loose_task_list_check_state_survives_as_text", () => {
+    const el = dom(renderMarkdown("- [x] Done\n\n- [ ] Todo\n"));
+    expect([...el.querySelectorAll("li")].map((li) => li.textContent?.trim())).toEqual(["☑ Done", "☐ Todo"]);
+  });
+
   it("links_are_marked_external", () => {
     const el = dom(renderMarkdown("[site](https://example.com) and <https://b.example>"));
     const links = el.querySelectorAll("a");
@@ -68,5 +79,12 @@ describe("copyPayloads", () => {
     const p = copyPayloads(md);
     expect(p.markdown).toBe(md);
     expect(p.html).toBe(renderMarkdown(md));
+  });
+
+  it("copy_payloads_keep_task_state", () => {
+    const { html } = copyPayloads("- [x] Tests pass\n- [ ] Docs\n");
+    expect(html).toContain("☑ Tests pass");
+    expect(html).toContain("☐ Docs");
+    expect(html).not.toContain("<input");
   });
 });

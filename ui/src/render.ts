@@ -4,7 +4,13 @@ import DOMPurify from "dompurify";
 import { Marked } from "marked";
 
 // GFM; a single newline is a line break so plain text keeps its lines.
-const marked = new Marked({ gfm: true, breaks: true, async: false });
+// Task-list checkboxes become text: the sanitizer forbids <input>, which would drop the check state.
+const marked = new Marked({
+  gfm: true,
+  breaks: true,
+  async: false,
+  renderer: { checkbox: ({ checked }) => (checked ? "☑ " : "☐ ") },
+});
 
 type Purifier = ReturnType<typeof DOMPurify>;
 let purifier: Purifier | null = null;
