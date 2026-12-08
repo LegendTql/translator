@@ -107,7 +107,7 @@ async fn google_403_invalid_key() {
         .await
         .err()
         .unwrap();
-    assert_eq!(err, EngineError::InvalidKey("Google".into()));
+    assert_eq!(err, EngineError::InvalidKey("Google Cloud".into()));
 }
 
 #[test]
@@ -151,7 +151,7 @@ async fn mt_missing_key_makes_no_request() {
     let server = MockServer::start().await;
     for key in [None, Some("")] {
         let err = run(&google(&server.uri(), key), req("Hello", en(), "zh-Hans")).await.err().unwrap();
-        assert_eq!(err, EngineError::MissingKey("Google".into()));
+        assert_eq!(err, EngineError::MissingKey("Google Cloud".into()));
         let err = run(&deepl(&server.uri(), key), req("Hello", en(), "zh-Hans")).await.err().unwrap();
         assert_eq!(err, EngineError::MissingKey("DeepL".into()));
     }
@@ -200,7 +200,7 @@ async fn mt_segment_count_mismatch_is_error() {
         .await
         .err()
         .unwrap();
-    assert_eq!(err, EngineError::Api("Google".into(), "unexpected response".into()));
+    assert_eq!(err, EngineError::Api("Google Cloud".into(), "unexpected response".into()));
 }
 
 /// 120 paragraphs `P0`..`P119`; the echo responders below turn each `P` into `T`.

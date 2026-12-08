@@ -14,7 +14,7 @@ pub use settings::{load as load_settings, save as save_settings, OpenAiProfile, 
 pub use resolve::{resolve_target, SourceChoice};
 pub use detect::{Detection, Detector};
 pub use engine::{
-    check_input, http_client, ClaudeEngine, DeeplEngine, GoogleEngine, MtTranslator, OpenAiEngine, map_http_status, map_reqwest_error, sse_events, system_prompt, Chunk,
+    check_input, http_client, ClaudeEngine, DeeplEngine, GoogleEngine, GoogleFreeEngine, MtTranslator, OpenAiEngine, map_http_status, map_reqwest_error, sse_events, system_prompt, Chunk,
     ChunkStream, EngineError, EngineId, SegmentTranslator, TranslateRequest, Translator,
     MAX_INPUT_CHARS,
 };

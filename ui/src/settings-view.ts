@@ -255,7 +255,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
         field("Claude model", text(rows.claude_model, (v) => (rows.claude_model = v))),
         keyField("DeepSeek API key", keys.deepseek),
         field("DeepSeek model", text(rows.deepseek_model, (v) => (rows.deepseek_model = v))),
-        keyField("Google API key", keys.google),
+        keyField("Google Cloud API key", keys.google),
         keyField("DeepL API key", keys.deepl),
         h("h4", { textContent: "OpenAI-compatible profiles" }),
         profilesBox,

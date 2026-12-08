@@ -10,12 +10,13 @@ use tauri::{AppHandle, Emitter, State};
 use translator_core::run::{run_translation, Update};
 use translator_core::{
     http_client, load_settings, resolve_target, supported_sources, supported_targets, ClaudeEngine,
-    DeeplEngine, Detection, Detector, EngineId, GoogleEngine, Jobs, MtTranslator, OpenAiEngine,
+    DeeplEngine, Detection, Detector, EngineId, GoogleEngine, GoogleFreeEngine, Jobs, MtTranslator, OpenAiEngine,
     SecretStore, Settings, SourceChoice, TargetLang, TranslateRequest, Translator,
 };
 
 const CLAUDE_BASE_URL: &str = "https://api.anthropic.com";
 const GOOGLE_BASE_URL: &str = "https://translation.googleapis.com";
+const GOOGLE_FREE_BASE_URL: &str = "https://translate.googleapis.com";
 const DEEPSEEK_BASE_URL: &str = "https://api.deepseek.com/v1";
 
 pub struct AppState {
@@ -89,9 +90,13 @@ struct TranslationEvent {
     update: Update,
 }
 
-/// `(id, display name, needs key)` in dropdown order: claude, openai:*, google, deepl.
+/// `(id, display name, needs key)` in dropdown order: google-free, claude, deepseek, openai:*,
+/// google, deepl.
 fn engine_entries(s: &Settings) -> Vec<(String, String, bool)> {
-    let mut out = vec![(EngineId::Claude.to_string(), "Claude".to_string(), true)];
+    let mut out = vec![
+        (EngineId::GoogleFree.to_string(), "Google Translate (free)".to_string(), false),
+        (EngineId::Claude.to_string(), "Claude".to_string(), true),
+    ];
     out.push((EngineId::DeepSeek.to_string(), "DeepSeek".to_string(), true));
     out.extend(s.openai_profiles.iter().map(|p| {
         (
@@ -100,7 +105,7 @@ fn engine_entries(s: &Settings) -> Vec<(String, String, bool)> {
             false,
         )
     }));
-    out.push((EngineId::Google.to_string(), "Google".to_string(), true));
+    out.push((EngineId::Google.to_string(), "Google Cloud".to_string(), true));
     out.push((EngineId::Deepl.to_string(), "DeepL".to_string(), true));
     out
 }
@@ -146,6 +151,11 @@ fn build_engine(
             base_url: GOOGLE_BASE_URL.into(),
             api_key,
             client,
+        })),
+        EngineId::GoogleFree => Arc::new(MtTranslator(GoogleFreeEngine {
+            base_url: GOOGLE_FREE_BASE_URL.into(),
+            client,
+            retry_delay: translator_core::engine::google_free::RETRY_DELAY,
         })),
         EngineId::Deepl => Arc::new(MtTranslator(DeeplEngine {
             base_url_override: None,
@@ -310,5 +320,14 @@ mod tests {
         let running = state.jobs.start(1);
         assert!(engine_for_job(&state, "claude").is_ok());
         assert!(!running.is_cancelled());
+    }
+
+    #[test]
+    fn free_google_is_first_and_keyless() {
+        let entries = engine_entries(&Settings::default());
+        assert_eq!(entries[0], ("google-free".to_string(), "Google Translate (free)".to_string(), false));
+        assert!(entries.contains(&("google".to_string(), "Google Cloud".to_string(), true)));
+        let secrets = MemorySecrets::default();
+        assert!(build_engine(&Settings::default(), &secrets, "google-free", &http_client()).is_ok());
     }
 }

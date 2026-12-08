@@ -11,7 +11,7 @@ fn defaults_match_spec() {
     assert_eq!(d.rules, vec![Rule { source: s("en"), target: t("zh-Hans") }, Rule { source: s("zh"), target: t("en-US") }]);
     assert_eq!(d.fallback_target, t("en-US"));
     assert_eq!(d.fallback_target_alt, t("zh-Hans"));
-    assert_eq!(d.default_engine, "claude");
+    assert_eq!(d.default_engine, "google-free");
     assert_eq!(d.last_engine, None);
     assert_eq!(d.debounce_ms, 700);
     assert_eq!(d.claude_model, "claude-haiku-5-5");

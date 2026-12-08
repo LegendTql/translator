@@ -7,7 +7,7 @@ use super::mt::texts_at;
 use super::{map_http_status, map_reqwest_error, EngineError, SegmentTranslator};
 use crate::{SourceChoice, TargetLang};
 
-const NAME: &str = "Google";
+const NAME: &str = "Google Cloud";
 
 pub struct GoogleEngine {
     pub base_url: String,

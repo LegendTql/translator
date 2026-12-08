@@ -54,6 +54,16 @@ The installer is written to `target\release\bundle\nsis\Translator_<version>_x64
 Every push and pull request also builds it on GitHub Actions; download it from the
 run's `translator-windows-installer` artifact.
 
+## Engines
+
+| Engine | Key | Notes |
+|---|---|---|
+| Google Translate (free) | none | Default for new installs. Uses Google's free web endpoint, as Zotero does: unofficial, may be rate-limited or blocked on some networks (it is blocked from most data-centre IPs), and may stop working at any time. When blocked it reports "unavailable" — switch engine with Ctrl+E. Formatting is sent as numbered `⟦n⟧` placeholders; code blocks never leave the app. |
+| Claude, DeepSeek | API key | LLM engines, streamed. DeepSeek's model is set in Settings (default `deepseek-chat`). |
+| OpenAI-compatible profiles | optional | Any base URL and model, e.g. a local server. |
+| Google Cloud | API key | Official Cloud Translation API (v2, HTML mode). |
+| DeepL | API key | Free (`…:fx`) and Pro keys. |
+
 ## Where settings and keys live
 
 - **Settings:** `settings.json` in the app config dir —
@@ -73,9 +83,11 @@ run's `translator-windows-installer` artifact.
 Run by hand on the installer from the CI run. The window itself cannot be checked on
 the Linux dev server (no display), so this list is the only UI acceptance test.
 
-1. Fresh install: the input is focused and the engine setup hint is shown.
-2. Add a key in Settings, then paste an English code-agent Markdown answer. It becomes
-   Chinese, rendered with headings, lists and tables; code blocks are identical; zero clicks.
+1. Fresh install: the input is focused and "Google Translate (free)" is selected; no key
+   is needed.
+2. Paste an English code-agent Markdown answer. It becomes Chinese, rendered with
+   headings, lists and tables; code blocks are identical; zero clicks. Repeat with a keyed
+   engine after adding its key in Settings.
 3. Chinese text translates to English; Ctrl+L flips the direction.
 4. Ctrl+Shift+C: pasting into a code agent gives Markdown. Ctrl+Alt+C: pasting into
    Word or email keeps the formatting.

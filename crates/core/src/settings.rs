@@ -72,7 +72,7 @@ impl Default for Settings {
             ],
             fallback_target: en_us,
             fallback_target_alt: zh_hans,
-            default_engine: "claude".into(),
+            default_engine: "google-free".into(),
             last_engine: None,
             debounce_ms: 700,
             claude_model: "claude-haiku-5-5".into(),

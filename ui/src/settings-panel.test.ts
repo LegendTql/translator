@@ -55,6 +55,7 @@ describe("settings panel", () => {
     const labels = [...overlay!.querySelectorAll("label.field")].map((l) => l.textContent);
     expect(labels.some((t) => t?.startsWith("Default engine"))).toBe(true);
     expect(labels.some((t) => t?.startsWith("DeepSeek API key"))).toBe(true);
+    expect(labels.some((t) => t?.startsWith("Google Cloud API key"))).toBe(true);
     expect(labels.some((t) => t?.startsWith("DeepSeek model"))).toBe(true);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await closed;

@@ -3,11 +3,13 @@
 pub mod anthropic;
 pub mod deepl;
 pub mod google;
+pub mod google_free;
 pub mod mt;
 pub mod openai;
 pub mod prompt;
 pub mod segments;
 pub mod sse;
+pub mod tokens;
 
 use std::fmt;
 use std::pin::Pin;
@@ -23,6 +25,7 @@ use crate::{SourceChoice, TargetLang};
 pub use anthropic::ClaudeEngine;
 pub use deepl::DeeplEngine;
 pub use google::GoogleEngine;
+pub use google_free::GoogleFreeEngine;
 pub use mt::MtTranslator;
 pub use openai::OpenAiEngine;
 pub use prompt::system_prompt;
@@ -35,6 +38,7 @@ pub enum EngineId {
     Claude,
     DeepSeek,
     Google,
+    GoogleFree,
     Deepl,
     OpenAi(String),
 }
@@ -45,6 +49,7 @@ impl fmt::Display for EngineId {
             EngineId::Claude => write!(f, "claude"),
             EngineId::DeepSeek => write!(f, "deepseek"),
             EngineId::Google => write!(f, "google"),
+            EngineId::GoogleFree => write!(f, "google-free"),
             EngineId::Deepl => write!(f, "deepl"),
             EngineId::OpenAi(id) => write!(f, "openai:{id}"),
         }
@@ -58,6 +63,7 @@ impl FromStr for EngineId {
             "claude" => Ok(EngineId::Claude),
             "deepseek" => Ok(EngineId::DeepSeek),
             "google" => Ok(EngineId::Google),
+            "google-free" => Ok(EngineId::GoogleFree),
             "deepl" => Ok(EngineId::Deepl),
             _ => match s.strip_prefix("openai:") {
                 Some(id) if !id.is_empty() => Ok(EngineId::OpenAi(id.to_string())),
@@ -99,6 +105,9 @@ pub enum EngineError {
     Api(String, String),
     #[error("Connection to {0} was interrupted")]
     Interrupted(String),
+    /// The service is blocking or rate-limiting us (free Google Translate).
+    #[error("{0} is unavailable right now — try again later or switch engine (Ctrl+E)")]
+    Unavailable(String),
 }
 
 pub type ChunkStream = Pin<Box<dyn Stream<Item = Result<Chunk, EngineError>> + Send>>;

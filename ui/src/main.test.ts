@@ -9,7 +9,7 @@ const settingsDto = {
   rules: [{ source: "en", target: "zh-Hans" }],
   fallback_target: "en-US",
   fallback_target_alt: "zh-Hans",
-  default_engine: "claude",
+  default_engine: "google-free",
   last_engine: null,
   debounce_ms: 700,
   claude_model: "claude-haiku-5-5",
@@ -22,7 +22,10 @@ vi.mock("./api", () => ({
   onTranslation: vi.fn(async () => () => {}),
   getSettings: vi.fn(async () => settingsDto),
   listLanguages: vi.fn(async () => ({ sources: [{ code: "en", name: "English" }], targets: [{ tag: "zh-Hans", name: "Chinese (Simplified)", base: "zh" }] })),
-  listEngines: vi.fn(async () => [{ id: "claude", name: "Claude", hasKey: true, needsKey: true }]),
+  listEngines: vi.fn(async () => [
+    { id: "google-free", name: "Google Translate (free)", hasKey: false, needsKey: false },
+    { id: "claude", name: "Claude", hasKey: true, needsKey: true },
+  ]),
   detect: vi.fn(async () => ({ top: "en", ranked: ["en"] })),
   resolve: vi.fn(async () => "zh-Hans"),
   translate: vi.fn(async () => undefined),
@@ -49,13 +52,14 @@ beforeAll(async () => {
 });
 
 describe("main", () => {
+  // Also: the keyless default engine is usable without a key.
   it("text pasted while startup is loading is translated", async () => {
     const input = document.getElementById("input") as HTMLTextAreaElement;
     input.value = "Hello world";
     input.dispatchEvent(new Event("input"));
     releaseSettings();
     await flush();
-    expect(api.translate).toHaveBeenCalledWith(expect.any(Number), "claude", "Hello world", { kind: "lang", lang: "en" }, "zh-Hans");
+    expect(api.translate).toHaveBeenCalledWith(expect.any(Number), "google-free", "Hello world", { kind: "lang", lang: "en" }, "zh-Hans");
   });
 
   it("left and middle clicks on output links open them externally", () => {
