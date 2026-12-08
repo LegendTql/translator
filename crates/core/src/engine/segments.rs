@@ -25,11 +25,14 @@ pub struct Keep {
 }
 
 /// One inline run as HTML for the engine, plus the keeps its `data-k` / `data-d` attributes index.
+/// `line_prefixes[i]` is the container prefix (e.g. `"> "`, `"  "`) of the run's source line
+/// `i + 1`; it is empty for a lazy continuation line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Segment {
     pub run: InlineRun,
     pub html: String,
     pub keeps: Vec<Keep>,
+    pub line_prefixes: Vec<String>,
 }
 
 /// Segments for every inline run of `md`, in source order.
@@ -38,9 +41,9 @@ pub fn to_segments(md: &str) -> Vec<Segment> {
     md::inline_runs(md)
         .into_iter()
         .map(|run| {
-            let source = strip_cont_prefix(&md[run.range.clone()], &run.cont_prefix);
+            let (source, line_prefixes) = split_line_prefixes(&md[run.range.clone()]);
             let (html, keeps) = build_html(&source, &labels);
-            Segment { run, html, keeps }
+            Segment { run, html, keeps, line_prefixes }
         })
         .collect()
 }
@@ -50,7 +53,8 @@ pub fn to_segments(md: &str) -> Vec<Segment> {
 pub fn segment_to_markdown(seg: &Segment, translated_html: &str) -> String {
     let mut conv = Converter { keeps: &seg.keeps, used: HashSet::new(), out: String::new() };
     conv.children(Html::parse_fragment(translated_html).root_element());
-    let Converter { mut used, mut out, .. } = conv;
+    let Converter { mut used, out, .. } = conv;
+    let mut out = resolve_underscores(&out);
     for (k, is_link) in content_keeps(seg) {
         if used.insert(k) {
             if is_link {
@@ -62,30 +66,41 @@ pub fn segment_to_markdown(seg: &Segment, translated_html: &str) -> String {
     out
 }
 
-/// Replaces each segment's run with its translation, back to front; after every `'\n'` of a
-/// translation the run's container prefix (e.g. `"> "`) is inserted again.
+/// Replaces each segment's run with its translation, back to front. After the k-th `'\n'` of
+/// a translation the container prefix of source line k is inserted again; lines beyond the
+/// source's get the last line's prefix (or `run.cont_prefix` for a single-line run).
 pub fn splice(md: &str, segs: &[Segment], translated_md: &[String]) -> String {
     let mut out = md.to_string();
     for (seg, text) in segs.iter().zip(translated_md).rev() {
-        let prefix = &seg.run.cont_prefix;
-        let text = if prefix.is_empty() { text.clone() } else { text.replace('\n', &format!("\n{prefix}")) };
-        out.replace_range(seg.run.range.clone(), &text);
+        let mut prefixed = String::with_capacity(text.len());
+        for (k, line) in text.split('\n').enumerate() {
+            if k > 0 {
+                let prefix = seg.line_prefixes.get(k - 1).or(seg.line_prefixes.last()).unwrap_or(&seg.run.cont_prefix);
+                prefixed.push('\n');
+                prefixed.push_str(prefix);
+            }
+            prefixed.push_str(line);
+        }
+        out.replace_range(seg.run.range.clone(), &prefixed);
     }
     out
 }
 
-/// Removes the container prefix from continuation lines; lazy lines without it stay as they are.
-fn strip_cont_prefix(slice: &str, prefix: &str) -> String {
-    if prefix.is_empty() {
-        return slice.to_string();
-    }
+/// Splits each continuation line's container prefix off the run's source: the leading `>`,
+/// spaces and tabs. Inside a run this never takes content: a continuation line starting with
+/// `>` would open a block quote and end the run, and leading whitespace of a paragraph line is
+/// not content. Returns the stripped source and the prefix of each continuation line.
+fn split_line_prefixes(slice: &str) -> (String, Vec<String>) {
     let mut lines = slice.split('\n');
-    let mut out = lines.next().unwrap_or_default().to_string();
+    let mut source = lines.next().unwrap_or_default().to_string();
+    let mut prefixes = Vec::new();
     for line in lines {
-        out.push('\n');
-        out.push_str(line.strip_prefix(prefix).unwrap_or(line));
+        let len = line.find(|c: char| !matches!(c, '>' | ' ' | '\t')).unwrap_or(line.len());
+        prefixes.push(line[..len].to_string());
+        source.push('\n');
+        source.push_str(&line[len..]);
     }
-    out
+    (source, prefixes)
 }
 
 /// Normalized labels of the document's link reference definitions, so `[text][ref]` in a run
@@ -305,7 +320,7 @@ impl Converter<'_> {
     fn children(&mut self, el: ElementRef<'_>) {
         for child in el.children() {
             match child.value() {
-                Node::Text(text) => self.out.push_str(text),
+                Node::Text(text) => self.out.extend(text.chars().filter(|&c| underscore_marker(c).is_none())),
                 Node::Element(_) => {
                     if let Some(child) = ElementRef::wrap(child) {
                         self.element(child);
@@ -355,6 +370,63 @@ impl Converter<'_> {
         }
         let lead = &inner[..inner.len() - inner.trim_start().len()];
         let trail = &inner[inner.trim_end().len()..];
-        let _ = write!(self.out, "{lead}{delim}{core}{delim}{trail}");
+        if delim.contains('_') {
+            // Whether `_` still works depends on the final neighbours: decided by `resolve_underscores`.
+            let (open, close) = if delim.len() >= 2 { (OPEN_2, CLOSE_2) } else { (OPEN_1, CLOSE_1) };
+            let _ = write!(self.out, "{lead}{open}{core}{close}{trail}");
+        } else {
+            let _ = write!(self.out, "{lead}{delim}{core}{delim}{trail}");
+        }
     }
+}
+
+/// Placeholders for `_` / `__` delimiters (Unicode noncharacters, never in real text).
+const OPEN_1: char = '\u{FDD0}';
+const OPEN_2: char = '\u{FDD1}';
+const CLOSE_1: char = '\u{FDD2}';
+const CLOSE_2: char = '\u{FDD3}';
+
+/// `(is_open, delimiter length)` of a placeholder.
+fn underscore_marker(c: char) -> Option<(bool, usize)> {
+    match c {
+        OPEN_1 => Some((true, 1)),
+        OPEN_2 => Some((true, 2)),
+        CLOSE_1 => Some((false, 1)),
+        CLOSE_2 => Some((false, 2)),
+        _ => None,
+    }
+}
+
+/// Replaces delimiter placeholders: `_` / `__` where the character before the opening and
+/// after the closing run is whitespace, punctuation, another delimiter or the text's edge;
+/// otherwise (e.g. CJK text right next to it, where `_` would stay literal) `*` / `**`.
+fn resolve_underscores(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let flank_ok = |i: Option<usize>| {
+        i.and_then(|i| chars.get(i)).is_none_or(|&c| !c.is_alphanumeric() || underscore_marker(c).is_some())
+    };
+    let mut delim_char: Vec<char> = chars.iter().map(|_| '_').collect();
+    let mut opens = Vec::new();
+    for (i, &c) in chars.iter().enumerate() {
+        match underscore_marker(c) {
+            Some((true, _)) => opens.push(i),
+            Some((false, _)) => {
+                if let Some(o) = opens.pop() {
+                    if !(flank_ok(o.checked_sub(1)) && flank_ok(Some(i + 1))) {
+                        delim_char[o] = '*';
+                        delim_char[i] = '*';
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+    let mut out = String::with_capacity(text.len());
+    for (i, &c) in chars.iter().enumerate() {
+        match underscore_marker(c) {
+            Some((_, len)) => out.extend(std::iter::repeat_n(delim_char[i], len)),
+            None => out.push(c),
+        }
+    }
+    out
 }

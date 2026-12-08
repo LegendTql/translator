@@ -137,3 +137,34 @@ fn dropped_link_keeps_destination() {
 fn whitespace_inside_emphasis_moves_out() {
     assert_eq!(translate_one("a **b** c", "甲<strong data-d=\"0\"> 乙 </strong>丙"), "甲 **乙** 丙");
 }
+
+#[test]
+fn identity_preserves_varying_line_prefixes() {
+    for md in [
+        "> line one\n>  line two\n> line three",
+        "- item one\n    continued deeper\n  back",
+        "> quoted\nlazy line\n> back in quote",
+    ] {
+        assert_eq!(identity(md), md);
+    }
+}
+
+#[test]
+fn extra_translated_lines_keep_prefix() {
+    let md = "> line one\n> line two";
+    assert_eq!(translate_one(md, "一<br data-s>二<br data-s>三"), "> 一\n> 二\n> 三");
+}
+
+#[test]
+fn underscore_emphasis_next_to_cjk_uses_asterisks() {
+    assert_eq!(translate_one("This is _important_ here", "这是<em data-d=\"0\">重要</em>的"), "这是*重要*的");
+    assert_eq!(translate_one("This is __important__ here", "这是<strong data-d=\"0\">重要</strong>的"), "这是**重要**的");
+    assert_eq!(translate_one("This is _important_ here", "这是 <em data-d=\"0\">重要</em>。"), "这是 _重要_。");
+}
+
+#[test]
+fn identity_keeps_underscore_emphasis() {
+    for md in ["a _x_ b", "(_x_) and __y__.", "_start_ and end __z__"] {
+        assert_eq!(identity(md), md);
+    }
+}
