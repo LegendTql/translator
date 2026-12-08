@@ -1,8 +1,7 @@
 # Translator for Windows — Design
 
 Date: 2026-12-08
-Status: revision 2 (English/Chinese only, Markdown support), awaiting approval.
-Revision 1 was approved 2026-12-08.
+Status: revision 2 (English/Chinese only, Markdown support), approved by user 2026-12-08.
 
 ## 1. Intent and why
 
