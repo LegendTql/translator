@@ -117,7 +117,11 @@ fn build_engine(
     client: &reqwest::Client,
 ) -> Result<Arc<dyn Translator>, String> {
     let id: EngineId = engine.parse()?;
-    let api_key = secrets.get(engine)?;
+    // Free Google is keyless: a failing credential store must not block it.
+    let api_key = match id {
+        EngineId::GoogleFree => None,
+        _ => secrets.get(engine)?,
+    };
     let client = client.clone();
     Ok(match id {
         EngineId::Claude => Arc::new(ClaudeEngine {
@@ -329,5 +333,26 @@ mod tests {
         assert!(entries.contains(&("google".to_string(), "Google Cloud".to_string(), true)));
         let secrets = MemorySecrets::default();
         assert!(build_engine(&Settings::default(), &secrets, "google-free", &http_client()).is_ok());
+    }
+
+    /// A Credential Manager that fails every call.
+    struct BrokenSecrets;
+    impl SecretStore for BrokenSecrets {
+        fn get(&self, _: &str) -> Result<Option<String>, String> {
+            Err("credential store unavailable".into())
+        }
+        fn set(&self, _: &str, _: &str) -> Result<(), String> {
+            Err("credential store unavailable".into())
+        }
+        fn delete(&self, _: &str) -> Result<(), String> {
+            Err("credential store unavailable".into())
+        }
+    }
+
+    #[test]
+    fn free_google_does_not_read_the_secret_store() {
+        let s = Settings::default();
+        assert!(build_engine(&s, &BrokenSecrets, "google-free", &http_client()).is_ok());
+        assert!(build_engine(&s, &BrokenSecrets, "claude", &http_client()).is_err());
     }
 }
