@@ -106,3 +106,28 @@ fn bare_urls_stop_at_brackets_and_space() {
     let found: Vec<&str> = bare_urls(text).into_iter().map(|r| &text[r]).collect();
     assert_eq!(found, vec!["http://a.b/c", "https://d.e/f", "https://g.h/i"]);
 }
+
+#[test]
+fn bare_url_stops_at_cjk() {
+    let text = "见 https://a.b/c，然后运行";
+    let found: Vec<&str> = bare_urls(text).into_iter().map(|r| &text[r]).collect();
+    assert_eq!(found, vec!["https://a.b/c"]);
+
+    let text = "https://a.b/c。";
+    let found: Vec<&str> = bare_urls(text).into_iter().map(|r| &text[r]).collect();
+    assert_eq!(found, vec!["https://a.b/c"]);
+}
+
+#[test]
+fn bare_urls_stop_at_quotes_and_backtick() {
+    let text = "\"https://a.b/c\" 'https://d.e/f' x`https://g.h/i`";
+    let found: Vec<&str> = bare_urls(text).into_iter().map(|r| &text[r]).collect();
+    assert_eq!(found, vec!["https://a.b/c", "https://d.e/f", "https://g.h/i"]);
+}
+
+#[test]
+fn prose_keeps_cjk_after_url() {
+    let prose = prose_text("打开 https://a.b/c_d，然后运行测试");
+    assert!(prose.contains("然后运行测试"), "{prose:?}");
+    assert!(!prose.contains("https://a.b/c_d"), "{prose:?}");
+}

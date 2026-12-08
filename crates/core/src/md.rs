@@ -154,8 +154,11 @@ pub fn inline_code_spans(md: &str) -> Vec<String> {
         .collect()
 }
 
-static BARE_URL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"https?://[^\s<>()\]]+").expect("valid bare URL regex"));
+/// URL characters: printable ASCII except `< > ( ) [ ] " '` and backtick, so a URL stops at
+/// whitespace and at non-ASCII text (e.g. `，` or Chinese directly after it).
+static BARE_URL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"https?://[!-~&&[^<>()\[\]"'`]]+"#).expect("valid bare URL regex")
+});
 
 /// Byte ranges of bare `http(s)://` URLs; trailing `.,;:!?` are not part of the URL.
 pub fn bare_urls(text: &str) -> Vec<Range<usize>> {
