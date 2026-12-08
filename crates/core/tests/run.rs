@@ -156,3 +156,47 @@ fn update_wire_shape() {
     assert_eq!(j(Update::Done), r#"{"kind":"done"}"#);
     assert_eq!(j(Update::Error { message: "m".into() }), r#"{"kind":"error","message":"m"}"#);
 }
+
+const MOVED_INPUT: &str = "hi `x`\n\n```\ncode\n```";
+
+#[tokio::test]
+async fn cancel_before_tail_emits_nothing_more() {
+    let e = FakeEngine::new(true, vec![text("你好 `y`")]);
+    let cancel = CancellationToken::new();
+    let mut s = Box::pin(run_translation(e, req(MOVED_INPUT), cancel.clone()));
+    assert_eq!(s.next().await, Some(chunk("你好 `y`")));
+    cancel.cancel();
+    assert_eq!(s.next().await, None);
+}
+
+#[tokio::test]
+async fn moved_block_notice_precedes_inline_code_notice() {
+    let e = FakeEngine::new(true, vec![text("你好 `y`")]);
+    let ups = collect(e, MOVED_INPUT).await;
+    assert_eq!(ups.len(), 5, "{ups:?}");
+    assert_eq!(ups[1], chunk("\n\n```\ncode\n```"));
+    assert!(matches!(&ups[2], Update::Notice { text } if text.contains("code block")));
+    assert!(matches!(&ups[3], Update::Notice { text } if text.contains("`x`")));
+    assert_eq!(ups[4], Update::Done);
+}
+
+#[tokio::test]
+async fn pre_cancelled_token_emits_nothing() {
+    let e = FakeEngine::new(false, vec![text("a")]);
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let ups: Vec<Update> = run_translation(e.clone(), req("hello"), cancel).collect().await;
+    assert!(ups.is_empty());
+    assert!(e.calls().is_empty());
+}
+
+#[tokio::test]
+async fn cancel_during_tail_emits_nothing_more() {
+    let e = FakeEngine::new(true, vec![text("你好 `y`")]);
+    let cancel = CancellationToken::new();
+    let mut s = Box::pin(run_translation(e, req(MOVED_INPUT), cancel.clone()));
+    assert_eq!(s.next().await, Some(chunk("你好 `y`")));
+    assert_eq!(s.next().await, Some(chunk("\n\n```\ncode\n```")));
+    cancel.cancel();
+    assert_eq!(s.next().await, None);
+}

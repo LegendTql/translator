@@ -91,6 +91,9 @@ pub fn run_translation(
             }
         }
 
+        if cancel.is_cancelled() {
+            return;
+        }
         let mut notices = Vec::new();
         if let Some(r) = restorer {
             let (rest, moved) = r.finish();
@@ -102,6 +105,9 @@ pub fn run_translation(
         }
         notices.extend(check_inline_code(&input, &full_output));
         for text in notices {
+            if cancel.is_cancelled() {
+                return;
+            }
             yield Update::Notice { text };
         }
         if cancel.is_cancelled() {
