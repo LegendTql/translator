@@ -55,3 +55,21 @@ New Settings › Appearance section, applied live:
 - The window keeps a transparent margin for its shadow.
 - 6 accent presets.
 - Font size range 12–20.
+
+## 7. Layout: stacked or side by side (added 2026-12-08, user approved)
+- New setting `layout`: `"stacked"` | `"side"` (default `"stacked"`, serde default). It is a choice in Settings › Appearance, plus a small toggle button in the footer (aria-label "Switch layout").
+- **Side by side:** the input is on the left and the output on the right, with a vertical splitter between them. The existing splitter works in both orientations (same 20–70% clamp) and stores its position per layout in localStorage (`translator.split.stacked`, `translator.split.side`; migrate the old `translator.split` value to `stacked`).
+- At window widths below 760 px, `side` falls back to stacked visually; the setting itself is unchanged.
+
+## 8. Quick jump (added 2026-12-08, user approved Claude's suggestion)
+- **Both directions:**
+  - Clicking in the output highlights the matching span in the input (soft yellow), scrolls it into view and places the caret at its start.
+  - Clicking in, or selecting text in, the input highlights and scrolls to the matching span in the output.
+- **Clearing:** Esc, or a click on an unmatched area, clears the highlight. Editing the input also clears it.
+- **Alignment:**
+  - **Block level:** source blocks are the inline runs (paragraph, heading, list item, table cell) from `md::inline_runs`. Output blocks are the rendered block elements in document order (p, h1–h6, li, td/th), excluding code blocks. They are paired by order, and only when both sides have the same count; otherwise there is no jump.
+  - **Sentence level inside a matched block:** split both sides at `. ! ? 。 ！ ？` (keeping the punctuation, and not splitting inside inline code or URLs), then pair by index only when the counts are equal. Otherwise fall back to the whole block.
+- **Code blocks** jump block to block: the nth code block maps to the nth code block.
+- **Where it runs:** the alignment is computed in the UI from the input text and the rendered output DOM. The input highlight is drawn with a mirrored overlay behind the textarea (a textarea can't style ranges), and the output highlight uses a `<mark>`-like class on a wrapping span.
+- **Safety:** highlight spans are created with DOM APIs on the already sanitized output, never with innerHTML. Raw Markdown view: the jump works only in Rendered view.
+- **Not included:** word-level alignment, which would need an extra AI request. Claude's call.

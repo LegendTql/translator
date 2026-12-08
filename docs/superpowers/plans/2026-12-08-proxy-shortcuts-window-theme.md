@@ -80,3 +80,30 @@
   - Settings panel: Appearance renders, a change previews live, Cancel reverts.
   - Tauri: a `list_fonts` unit test (non-empty on CI Windows; sorted/unique).
 - [ ] RED → implement → GREEN. Regenerate previews, including one with a custom accent and font size 18. Push, CI green.
+
+### Task 5: Layout — stacked or side by side
+**Spec:** §7. **Files:** `crates/core/src/settings.rs` (`layout`; validate `"Layout must be stacked or side"`), `ui/src/main.ts` (footer toggle, persist via saveSettings), `ui/src/styles.css` (`[data-layout=side]` grid, vertical splitter, <760 px fallback), splitter code (orientation-aware, per-layout storage keys + migration), `ui/src/settings-view.ts` (Appearance › Layout).
+- [ ] Failing tests:
+  - core default and validation
+  - `layout_toggle_switches_and_persists`
+  - `splitter_vertical_in_side_layout_clamps_20_70`
+  - `split_storage_per_layout_and_migrates_old_key`
+  - `narrow_width_side_falls_back` (class/attribute check)
+- [ ] RED → implement → GREEN. Regenerate the side-by-side preview screenshots (light/dark) into ui-preview/. Push, CI green.
+
+### Task 6: Quick jump
+**Spec:** §8. **Files:** create `ui/src/align.ts` (pure: `sourceBlocks(md) -> {start,end,kind}[]` mirroring the core inline-run rules for p/h/li/td and code blocks; `splitSentences(text) -> ranges`; `pairBlocks`, `pairSentences`); create `ui/src/jump.ts` (DOM: output block collection, highlight wrap/unwrap, textarea mirror overlay, caret placement); modify `ui/src/main.ts` (click/selection listeners, Esc, clear on input), `ui/src/styles.css` (highlight colours in both themes, ≥ 3:1 against background for the highlight edge).
+- [ ] Failing tests:
+  - `align.ts`:
+    - blocks for heading/list/table/code samples (same structure sample as the core tests)
+    - sentence split with EN and ZH punctuation, not splitting inside `` `a.b` `` or URLs
+    - pairing returns null on count mismatch
+  - `jump.ts` (jsdom):
+    - click in an output sentence → input mirror highlights the right range and the caret moves
+    - selecting in the input → the output span highlighted and `scrollIntoView` called
+    - mismatch → block-level fallback
+    - Esc clears
+    - editing clears
+    - no innerHTML used (spy)
+    - raw Markdown view → no jump
+- [ ] RED → implement → GREEN. Push, CI green.
