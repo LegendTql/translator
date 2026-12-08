@@ -6,6 +6,7 @@ pub mod lang;
 pub mod md;
 pub mod protect;
 pub mod resolve;
+pub mod run;
 pub mod settings;
 
 pub use lang::{supported_sources, supported_targets, SourceLang, TargetLang};
