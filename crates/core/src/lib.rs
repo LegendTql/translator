@@ -1,4 +1,5 @@
 pub mod lang;
+pub mod md;
 pub mod resolve;
 pub mod settings;
 
