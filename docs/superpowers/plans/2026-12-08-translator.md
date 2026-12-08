@@ -17,7 +17,7 @@
 - Languages: sources `en`, `zh`; targets `en-US`, `en-GB`, `zh-Hans`, `zh-Hant`.
 - Defaults: rules `en → zh-Hans`, `zh → en-US`; `fallback_target = en-US`; `fallback_target_alt = zh-Hans`; `debounce_ms = 700`; `claude_model = "claude-haiku-5-5"`; `default_engine = "claude"`.
 - Official APIs only; all HTTP in Rust; keys only in the OS credential store (service `translator-app`, user = engine id); never in `settings.json`, logs, or the UI.
-- `MAX_INPUT_CHARS = 20_000` (chars). LLM `max_tokens = 8192`.
+- `MAX_INPUT_CHARS = 20_000` (chars). Claude `max_tokens = 32000`; OpenAI-compatible sends no max_tokens (changed in the final-review fix wave; originally 8192).
 - No call on blank input; debounce; identical request to the last *successful* one is not re-sent; only the latest request's output is shown.
 - Code blocks (fenced and indented) are never sent to Google/DeepL and come back byte-identical from every engine.
 - Shortcuts: Ctrl+Enter, Ctrl+L, Ctrl+Shift+C (copy Markdown), Ctrl+Alt+C (copy formatted), Ctrl+M (Rendered/Markdown), Ctrl+E, Ctrl+, , Esc.
