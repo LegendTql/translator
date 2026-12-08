@@ -16,6 +16,7 @@
         </svg>
         <span id="status" class="badge" role="note" hidden></span>
         <span id="status-hint" class="hint" hidden></span>
+        <span id="busy" class="busy" hidden>translating…</span>
         <span class="spacer"></span>
         <select id="target" class="quiet" title="Target language" aria-label="Target language">
           <option value="" disabled hidden>Target</option>
@@ -36,7 +37,7 @@
           autofocus
           spellcheck="false"
           aria-label="Text to translate"
-          placeholder="Paste or type text to translate"
+          placeholder="Type or paste text (Ctrl+Enter translates now)"
         ></textarea>
         <div
           id="splitter"

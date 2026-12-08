@@ -169,17 +169,18 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline-offset
   color: var(--badge-fg);
   white-space: nowrap;
 }
-.hint, .label, .shortcuts {
+.hint, .busy, .label, .shortcuts {
   font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
 }
-.hint { flex: none; }
+.hint, .busy { flex: none; }
 .shortcuts { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bar .spacer { min-width: 0; }
 .bar .label, .bar .icon { flex: none; }
 /* The selects give way first, so the gear always stays inside the card. */
 .bar select { flex: 0 1 auto; min-width: 0; max-width: 30vw; }
+/* Only the hint and the label go; the "translating…" cue (.busy) stays at every width. */
 @media (max-width: 760px) {
   .bar .hint, .bar .label { display: none; }
 }

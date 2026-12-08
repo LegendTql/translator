@@ -16,6 +16,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const el = {
   status: $<HTMLSpanElement>("status"),
   hint: $<HTMLSpanElement>("status-hint"),
+  busy: $<HTMLSpanElement>("busy"),
   target: $<HTMLSelectElement>("target"),
   engine: $<HTMLSelectElement>("engine"),
   settings: $<HTMLButtonElement>("settings"),
@@ -95,13 +96,12 @@ function badgeText(): string {
   return `${from ? short(from) : "?"} → ${target}${manual ? " · manual" : ""}`;
 }
 
-/** The muted line next to the badge: how the source was found, the Ctrl+L hint and progress. */
+/** The muted line next to the badge: how the source was found and the Ctrl+L hint. Hidden when narrow. */
 function hintText(status: string): string {
   if (status === "") return "";
   const parts: string[] = [];
   if (!state.sourceManual) parts.push(state.detection?.top ? "auto-detected" : "not recognized");
   if ((state.detection?.ranked.length ?? 0) >= 2) parts.push("Ctrl+L to switch");
-  if (state.busy) parts.push("translating…");
   return parts.join(" · ");
 }
 
@@ -113,6 +113,8 @@ function render(): void {
   el.status.setAttribute("aria-label", status);
   el.hint.textContent = hintText(status);
   el.hint.hidden = el.hint.textContent === "";
+  // Its own element, so it stays visible when the hint is hidden at narrow widths.
+  el.busy.hidden = !state.busy;
   el.target.value = state.target ?? "";
   el.engine.value = state.engine;
   el.viewRendered.setAttribute("aria-pressed", String(state.view === "rendered"));

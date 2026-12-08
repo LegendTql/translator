@@ -2,6 +2,7 @@
 // Startup and link handling in main.ts, against index.html with the Tauri API mocked.
 /// <reference types="vite/client" />
 import html from "../index.html?raw";
+import css from "./styles.css?raw";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const settingsDto = {
@@ -44,6 +45,26 @@ const flush = async () => {
 };
 
 let releaseSettings: () => void = () => {};
+// The backend's progress events, as main.ts subscribed to them at startup.
+let emitUpdate: Parameters<typeof api.onTranslation>[0] = () => {};
+
+/** Selectors that `@media (max-width: 760px)` hides with `display: none`. */
+function narrowHidden(): string[] {
+  const at = css.indexOf("@media (max-width: 760px)");
+  expect(at, "narrow-width media rule").toBeGreaterThan(-1);
+  const open = css.indexOf("{", at);
+  let depth = 0;
+  let end = open;
+  for (; end < css.length; end++) {
+    if (css[end] === "{") depth++;
+    else if (css[end] === "}" && --depth === 0) break;
+  }
+  return [...css.slice(open + 1, end).matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter((m) => /display:\s*none/.test(m[2]))
+    .flatMap((m) => m[1].split(",").map((sel) => sel.trim()));
+}
+
+const UNAVAILABLE = "Google Translate (free) is unavailable right now — try again later or switch engine (Ctrl+E)";
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const key = (k: string, init: KeyboardEventInit = {}) =>
@@ -68,6 +89,7 @@ beforeAll(async () => {
     () => new Promise((r) => (releaseSettings = () => r(settingsDto as unknown as api.SettingsDto))),
   );
   await import("./main");
+  emitUpdate = vi.mocked(api.onTranslation).mock.calls[0][0];
 });
 
 describe("main", () => {
@@ -144,6 +166,46 @@ describe("main", () => {
     key("m");
     expect(rendered.getAttribute("aria-pressed")).toBe("true");
     expect(markdown.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("the input placeholder mentions Ctrl+Enter", () => {
+    expect(byId<HTMLTextAreaElement>("input").placeholder).toContain("Ctrl+Enter");
+  });
+
+  it("the translating cue is outside the hint and not hidden at narrow widths", async () => {
+    await typeAndTranslate("Busy for a while");
+    // No update arrives from the mocked backend, so the translation is still running.
+    const cue = byId("busy");
+    expect(cue.hidden).toBe(false);
+    expect(cue.textContent).toBe("translating…");
+    expect(cue.closest(".hint")).toBeNull();
+    expect(byId("status-hint").textContent).not.toContain("translating");
+    const hidden = narrowHidden();
+    expect(hidden.some((sel) => byId("status-hint").matches(sel)), "the hint is hidden when narrow").toBe(true);
+    for (const sel of hidden) expect(cue.matches(sel), sel).toBe(false);
+    emitUpdate(vi.mocked(api.translate).mock.lastCall![0], { kind: "done" });
+    expect(cue.hidden).toBe(true);
+  });
+
+  it("an Unavailable error shows in #error, inside .lines, and is visible", async () => {
+    await typeAndTranslate("Blocked text");
+    const seq = vi.mocked(api.translate).mock.lastCall![0];
+    emitUpdate(seq, { kind: "error", message: UNAVAILABLE });
+    const err = byId("error");
+    expect(err.textContent).toBe(UNAVAILABLE);
+    expect(err.getAttribute("role")).toBe("alert");
+    expect(err.closest(".lines")).not.toBeNull();
+    const style = Object.assign(document.createElement("style"), { textContent: css });
+    document.head.append(style);
+    try {
+      for (let n: HTMLElement | null = err; n && n !== document.body; n = n.parentElement) {
+        expect(n.hidden, n.id || n.className).toBe(false);
+        expect(getComputedStyle(n).display, n.id || n.className).not.toBe("none");
+        expect(getComputedStyle(n).visibility, n.id || n.className).not.toBe("hidden");
+      }
+    } finally {
+      style.remove();
+    }
   });
 
   it("the splitter keeps the input share between 20% and 70% and persists it", () => {
