@@ -73,3 +73,17 @@
   - `batches_by_char_budget`.
   - `end_to_end_markdown`: `MtTranslator(GoogleFreeEngine)` over a Markdown doc with a code block, mocked → the code block is byte-identical.
 - [ ] Step 2: RED. Step 3: implement. Step 4: GREEN (core, clippy). Step 5: update the README engines section (free Google needs no key, may be blocked on some networks, and is unofficial). Step 6: commit, push, CI green.
+
+### Task 3: Mac-style UI (option C)
+
+**Spec:** `docs/superpowers/specs/2026-12-08-mac-style-ui-design.md` (mockup: https://claude.ai/artifact/EK43idxbqTx2i9cqYXxCrF, artboard "C · Floating card, stacked").
+**Files:** Modify `ui/index.html`, `ui/src/styles.css`, `ui/src/main.ts` (render bindings for the new elements only), `ui/src/settings-view.ts` (classes/markup for the sheet look only), `ui/package.json` (+ `@fontsource/inter`, `@fontsource/jetbrains-mono`); Test `ui/src/main.test.ts`, `ui/src/settings-panel.test.ts`.
+**Interfaces:** unchanged — `state.ts`, `api.ts`, `render.ts` untouched except where a test proves a needed change.
+- [ ] Step 1: Failing tests (jsdom, existing mocked-api pattern):
+  - `badge_shows_direction`: after a detected en → zh-Hans translation, the badge reads `EN → 中文`.
+  - Manual source → the badge contains `manual`.
+  - Undetermined → `? → EN`.
+  - The footer has a `Rendered`/`Markdown` toggle with `aria-pressed` reflecting `state.view`.
+  - The splitter keeps the input share between 20% and 70% and persists it in `localStorage` (`translator.split`).
+  - The settings sheet still renders all fields (existing smoke tests stay green).
+- [ ] Step 2: RED. Step 3: implement the layout and palette per the spec, with fonts imported via @fontsource (no network) and dark mode via `prefers-color-scheme`. Step 4: GREEN (vitest, tsc, build). Step 5: push, CI green; attach to the report a static HTML preview of the built UI with the api mocked (`ui/dist` opened via a scratch harness is fine), so the controller can share it.
