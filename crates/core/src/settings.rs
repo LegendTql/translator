@@ -1,0 +1,146 @@
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::lang::{SourceLang, TargetLang};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Rule {
+    pub source: SourceLang,
+    pub target: TargetLang,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OpenAiProfile {
+    pub id: String,
+    pub name: String,
+    pub base_url: String,
+    pub model: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Settings {
+    pub version: u32,
+    pub rules: Vec<Rule>,
+    pub fallback_target: TargetLang,
+    pub fallback_target_alt: TargetLang,
+    pub default_engine: String,
+    pub last_engine: Option<String>,
+    pub debounce_ms: u32,
+    pub claude_model: String,
+    pub openai_profiles: Vec<OpenAiProfile>,
+}
+
+#[derive(Clone, Debug, PartialEq, Error)]
+pub enum SettingsError {
+    #[error("{0} has more than one rule")]
+    DuplicateSource(String),
+    #[error("Rule {0} → {1} translates a language into itself")]
+    SelfRule(String, String),
+    #[error("The two fallback targets must be different languages")]
+    FallbacksSameLanguage,
+    #[error("Debounce must be between 200 and 5000 ms")]
+    DebounceOutOfRange,
+    #[error("OpenAI-compatible profile \"{0}\" needs a name, base URL and model")]
+    IncompleteProfile(String),
+    #[error("Could not write settings: {0}")]
+    Io(String),
+}
+
+const CURRENT_VERSION: u32 = 1;
+
+impl Default for Settings {
+    fn default() -> Self {
+        let en = SourceLang::parse("en").expect("en");
+        let zh = SourceLang::parse("zh").expect("zh");
+        let zh_hans = TargetLang::parse("zh-Hans").expect("zh-Hans");
+        let en_us = TargetLang::parse("en-US").expect("en-US");
+        Settings {
+            version: CURRENT_VERSION,
+            rules: vec![
+                Rule { source: en, target: zh_hans },
+                Rule { source: zh, target: en_us },
+            ],
+            fallback_target: en_us,
+            fallback_target_alt: zh_hans,
+            default_engine: "claude".into(),
+            last_engine: None,
+            debounce_ms: 700,
+            claude_model: "claude-haiku-5-5".into(),
+            openai_profiles: Vec::new(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn validate(&self) -> Result<(), SettingsError> {
+        for (i, r) in self.rules.iter().enumerate() {
+            if self.rules[..i].iter().any(|o| o.source == r.source) {
+                return Err(SettingsError::DuplicateSource(r.source.code().into()));
+            }
+            if r.target.base() == r.source {
+                return Err(SettingsError::SelfRule(r.source.code().into(), r.target.tag().into()));
+            }
+        }
+        if self.fallback_target.base() == self.fallback_target_alt.base() {
+            return Err(SettingsError::FallbacksSameLanguage);
+        }
+        if !(200..=5000).contains(&self.debounce_ms) {
+            return Err(SettingsError::DebounceOutOfRange);
+        }
+        for p in &self.openai_profiles {
+            if [&p.name, &p.base_url, &p.model].iter().any(|f| f.trim().is_empty()) {
+                return Err(SettingsError::IncompleteProfile(p.name.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Rule sources, rule-target bases and fallback bases; deduplicated, in first-seen order.
+    pub fn recognized_languages(&self) -> Vec<SourceLang> {
+        let all = self
+            .rules
+            .iter()
+            .map(|r| r.source)
+            .chain(self.rules.iter().map(|r| r.target.base()))
+            .chain([self.fallback_target.base(), self.fallback_target_alt.base()]);
+        let mut out = Vec::new();
+        for l in all {
+            if !out.contains(&l) {
+                out.push(l);
+            }
+        }
+        out
+    }
+}
+
+/// Loads settings; never fails. A missing file gives defaults; an unreadable,
+/// invalid or newer-version file is copied to `<path>.bad` and defaults are returned.
+pub fn load(path: &Path) -> Settings {
+    let Ok(text) = std::fs::read(path) else {
+        return Settings::default();
+    };
+    match serde_json::from_slice::<Settings>(&text) {
+        Ok(s) if s.version <= CURRENT_VERSION => s,
+        _ => {
+            let mut bad = path.as_os_str().to_owned();
+            bad.push(".bad");
+            let _ = std::fs::write(bad, &text);
+            Settings::default()
+        }
+    }
+}
+
+pub fn save(path: &Path, s: &Settings) -> Result<(), SettingsError> {
+    s.validate()?;
+    let io = |e: std::io::Error| SettingsError::Io(e.to_string());
+    let json = serde_json::to_string_pretty(s).map_err(|e| SettingsError::Io(e.to_string()))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(io)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    std::fs::write(&tmp, json).map_err(io)?;
+    std::fs::rename(&tmp, path).map_err(io)
+}
