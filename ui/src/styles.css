@@ -26,6 +26,7 @@
   --error: #b3261e;
   --warn: #8a5300;
   --focus: #0a64d6;
+  --input-focus-bg: rgba(10, 100, 214, 0.035);
   --grip: #c4c4cc;
   --scrim: rgba(28, 28, 36, 0.38);
   --sheet-bg: #f2f2f5;
@@ -64,6 +65,7 @@
     --error: #ff7b72;
     --warn: #e5a93a;
     --focus: #4da3ff;
+    --input-focus-bg: rgba(77, 163, 255, 0.05);
     --grip: #4a4a4f;
     --scrim: rgba(0, 0, 0, 0.55);
     --sheet-bg: #232326;
@@ -172,9 +174,15 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline-offset
   color: var(--muted);
   white-space: nowrap;
 }
-.hint, .shortcuts { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hint { flex: none; }
+.shortcuts { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bar .spacer { min-width: 0; }
-.bar select { flex: none; max-width: 30vw; }
+.bar .label, .bar .icon { flex: none; }
+/* The selects give way first, so the gear always stays inside the card. */
+.bar select { flex: 0 1 auto; min-width: 0; max-width: 30vw; }
+@media (max-width: 760px) {
+  .bar .hint, .bar .label { display: none; }
+}
 
 /* Input over output, split by a drag handle */
 .stack {
@@ -199,7 +207,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline-offset
 }
 .input::placeholder { color: var(--muted); opacity: 1; }
 .input:focus { outline: none; }
-.input:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 6px; }
+/* The input is focused nearly always: a tint and an underline instead of a ring. */
+.input:focus-visible { outline: none; background: var(--input-focus-bg); box-shadow: inset 0 -2px 0 var(--focus); }
 
 .splitter {
   position: relative;
