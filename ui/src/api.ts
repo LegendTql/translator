@@ -16,6 +16,7 @@ export interface Settings {
   last_engine: string | null;
   debounce_ms: number;
   claude_model: string;
+  deepseek_model: string;
   openai_profiles: OpenAiProfile[];
 }
 export interface SettingsDto extends Settings { keys_set: Record<string, boolean> }

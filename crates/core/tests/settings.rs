@@ -15,6 +15,7 @@ fn defaults_match_spec() {
     assert_eq!(d.last_engine, None);
     assert_eq!(d.debounce_ms, 700);
     assert_eq!(d.claude_model, "claude-haiku-5-5");
+    assert_eq!(d.deepseek_model, "deepseek-chat");
     assert!(d.openai_profiles.is_empty());
     assert_eq!(d.validate(), Ok(()));
 }
@@ -167,5 +168,27 @@ fn unreadable_path_gives_defaults_without_panicking() {
 fn missing_file_writes_no_backup() {
     let dir = tempfile::tempdir().unwrap();
     load(&dir.path().join("settings.json"));
+    assert!(!dir.path().join("settings.json.bad").exists());
+}
+
+#[test]
+fn validate_rejects_empty_deepseek_model() {
+    let d = Settings { deepseek_model: "  ".into(), ..Default::default() };
+    let e = d.validate().unwrap_err();
+    assert_eq!(e, SettingsError::EmptyDeepSeekModel);
+    assert_eq!(e.to_string(), "DeepSeek model can't be empty");
+}
+
+#[test]
+fn old_settings_without_deepseek_model_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("settings.json");
+    let mut v = serde_json::to_value(Settings::default()).unwrap();
+    v.as_object_mut().unwrap().remove("deepseek_model");
+    v["debounce_ms"] = serde_json::json!(900);
+    std::fs::write(&p, v.to_string()).unwrap();
+    let s = load(&p);
+    assert_eq!(s.deepseek_model, "deepseek-chat");
+    assert_eq!(s.debounce_ms, 900);
     assert!(!dir.path().join("settings.json.bad").exists());
 }

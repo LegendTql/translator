@@ -29,6 +29,8 @@ pub struct Settings {
     pub last_engine: Option<String>,
     pub debounce_ms: u32,
     pub claude_model: String,
+    #[serde(default = "default_deepseek_model")]
+    pub deepseek_model: String,
     pub openai_profiles: Vec<OpenAiProfile>,
 }
 
@@ -44,11 +46,17 @@ pub enum SettingsError {
     DebounceOutOfRange,
     #[error("OpenAI-compatible profile \"{0}\" needs a name, base URL and model")]
     IncompleteProfile(String),
+    #[error("DeepSeek model can't be empty")]
+    EmptyDeepSeekModel,
     #[error("Could not write settings: {0}")]
     Io(String),
 }
 
 const CURRENT_VERSION: u32 = 1;
+
+fn default_deepseek_model() -> String {
+    "deepseek-chat".into()
+}
 
 impl Default for Settings {
     fn default() -> Self {
@@ -68,6 +76,7 @@ impl Default for Settings {
             last_engine: None,
             debounce_ms: 700,
             claude_model: "claude-haiku-5-5".into(),
+            deepseek_model: default_deepseek_model(),
             openai_profiles: Vec::new(),
         }
     }
@@ -88,6 +97,9 @@ impl Settings {
         }
         if !(200..=5000).contains(&self.debounce_ms) {
             return Err(SettingsError::DebounceOutOfRange);
+        }
+        if self.deepseek_model.trim().is_empty() {
+            return Err(SettingsError::EmptyDeepSeekModel);
         }
         for p in &self.openai_profiles {
             if [&p.name, &p.base_url, &p.model].iter().any(|f| f.trim().is_empty()) {

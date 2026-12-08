@@ -13,6 +13,7 @@ const settingsDto = {
   last_engine: null,
   debounce_ms: 700,
   claude_model: "claude-haiku-5-5",
+  deepseek_model: "deepseek-chat",
   openai_profiles: [],
   keys_set: { claude: true },
 };

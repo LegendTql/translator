@@ -16,6 +16,7 @@ use translator_core::{
 
 const CLAUDE_BASE_URL: &str = "https://api.anthropic.com";
 const GOOGLE_BASE_URL: &str = "https://translation.googleapis.com";
+const DEEPSEEK_BASE_URL: &str = "https://api.deepseek.com/v1";
 
 pub struct AppState {
     settings_path: PathBuf,
@@ -91,6 +92,7 @@ struct TranslationEvent {
 /// `(id, display name, needs key)` in dropdown order: claude, openai:*, google, deepl.
 fn engine_entries(s: &Settings) -> Vec<(String, String, bool)> {
     let mut out = vec![(EngineId::Claude.to_string(), "Claude".to_string(), true)];
+    out.push((EngineId::DeepSeek.to_string(), "DeepSeek".to_string(), true));
     out.extend(s.openai_profiles.iter().map(|p| {
         (
             EngineId::OpenAi(p.id.clone()).to_string(),
@@ -116,6 +118,13 @@ fn build_engine(
         EngineId::Claude => Arc::new(ClaudeEngine {
             base_url: CLAUDE_BASE_URL.into(),
             model: s.claude_model.clone(),
+            api_key,
+            client,
+        }),
+        EngineId::DeepSeek => Arc::new(OpenAiEngine {
+            name: "DeepSeek".into(),
+            base_url: DEEPSEEK_BASE_URL.into(),
+            model: s.deepseek_model.clone(),
             api_key,
             client,
         }),

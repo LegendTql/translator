@@ -33,6 +33,7 @@ pub const MAX_INPUT_CHARS: usize = 20_000;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineId {
     Claude,
+    DeepSeek,
     Google,
     Deepl,
     OpenAi(String),
@@ -42,6 +43,7 @@ impl fmt::Display for EngineId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             EngineId::Claude => write!(f, "claude"),
+            EngineId::DeepSeek => write!(f, "deepseek"),
             EngineId::Google => write!(f, "google"),
             EngineId::Deepl => write!(f, "deepl"),
             EngineId::OpenAi(id) => write!(f, "openai:{id}"),
@@ -54,6 +56,7 @@ impl FromStr for EngineId {
     fn from_str(s: &str) -> Result<Self, String> {
         match s {
             "claude" => Ok(EngineId::Claude),
+            "deepseek" => Ok(EngineId::DeepSeek),
             "google" => Ok(EngineId::Google),
             "deepl" => Ok(EngineId::Deepl),
             _ => match s.strip_prefix("openai:") {

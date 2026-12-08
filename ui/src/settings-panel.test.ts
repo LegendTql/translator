@@ -10,8 +10,9 @@ const dto = {
   last_engine: null,
   debounce_ms: 700,
   claude_model: "claude-haiku-5-5",
+  deepseek_model: "deepseek-chat",
   openai_profiles: [],
-  keys_set: { claude: false, google: false, deepl: false },
+  keys_set: { claude: false, google: false, deepseek: false, deepl: false },
 };
 
 vi.mock("./api", () => ({
@@ -50,9 +51,11 @@ describe("settings panel", () => {
     const overlay = document.body.querySelector(".overlay");
     expect(overlay).not.toBeNull();
     expect(overlay!.querySelectorAll(".rules .row")).toHaveLength(1);
-    expect(overlay!.querySelectorAll('input[type="password"]')).toHaveLength(3);
+    expect(overlay!.querySelectorAll('input[type="password"]')).toHaveLength(4);
     const labels = [...overlay!.querySelectorAll("label.field")].map((l) => l.textContent);
     expect(labels.some((t) => t?.startsWith("Default engine"))).toBe(true);
+    expect(labels.some((t) => t?.startsWith("DeepSeek API key"))).toBe(true);
+    expect(labels.some((t) => t?.startsWith("DeepSeek model"))).toBe(true);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await closed;
   });

@@ -5,7 +5,7 @@ import type { OpenAiProfile, Rule, Settings } from "./api";
 /** The editable part of Settings; everything else (version, last_engine) comes from the base. */
 export type SettingsRows = Pick<
   Settings,
-  "rules" | "fallback_target" | "fallback_target_alt" | "default_engine" | "debounce_ms" | "claude_model" | "openai_profiles"
+  "rules" | "fallback_target" | "fallback_target_alt" | "default_engine" | "debounce_ms" | "claude_model" | "deepseek_model" | "openai_profiles"
 >;
 
 /** Appends a rule for the first source without one, targeting `fallback`; unchanged if all have one. */
@@ -43,6 +43,7 @@ export function rowsToSettings(base: Settings | api.SettingsDto, rows: SettingsR
     debounce_ms: clampDebounce(rows.debounce_ms),
     rules: rows.rules.map((r) => ({ ...r })),
     claude_model: rows.claude_model.trim(),
+    deepseek_model: rows.deepseek_model.trim(),
     openai_profiles: rows.openai_profiles.map((p) => ({
       id: p.id,
       name: p.name.trim(),
@@ -123,10 +124,11 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       default_engine: dto.default_engine,
       debounce_ms: dto.debounce_ms,
       claude_model: dto.claude_model,
+      deepseek_model: dto.deepseek_model,
       openai_profiles: dto.openai_profiles.map((p) => ({ ...p })),
     };
     const hasKey = (id: string) => dto.keys_set[id] === true;
-    const keys = { claude: keyRow("claude", hasKey("claude")), google: keyRow("google", hasKey("google")), deepl: keyRow("deepl", hasKey("deepl")) };
+    const keys = { claude: keyRow("claude", hasKey("claude")), deepseek: keyRow("deepseek", hasKey("deepseek")), google: keyRow("google", hasKey("google")), deepl: keyRow("deepl", hasKey("deepl")) };
     const profileKeys = new Map<string, KeyRow>();
     const profileKey = (p: OpenAiProfile) => {
       let k = profileKeys.get(p.id);
@@ -251,6 +253,8 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
         h("h3", { textContent: "Engines" }),
         keyField("Claude API key", keys.claude),
         field("Claude model", text(rows.claude_model, (v) => (rows.claude_model = v))),
+        keyField("DeepSeek API key", keys.deepseek),
+        field("DeepSeek model", text(rows.deepseek_model, (v) => (rows.deepseek_model = v))),
         keyField("Google API key", keys.google),
         keyField("DeepL API key", keys.deepl),
         h("h4", { textContent: "OpenAI-compatible profiles" }),
@@ -298,7 +302,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
         let failure = "";
         try {
           const jobs: [string, string | null][] = [];
-          for (const k of [keys.claude, keys.google, keys.deepl]) if (k.input.value !== "") jobs.push([k.id, k.input.value]);
+          for (const k of [keys.claude, keys.deepseek, keys.google, keys.deepl]) if (k.input.value !== "") jobs.push([k.id, k.input.value]);
           for (const p of rows.openai_profiles) {
             const v = profileKey(p).input.value;
             if (v !== "") jobs.push([`openai:${p.id}`, v]);

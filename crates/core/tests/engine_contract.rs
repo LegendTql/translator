@@ -3,7 +3,7 @@ use translator_core::{EngineError, EngineId, SourceChoice, SourceLang, TargetLan
 
 #[test]
 fn engine_id_roundtrip() {
-    for s in ["claude", "google", "deepl", "openai:local-1"] {
+    for s in ["claude", "google", "deepl", "deepseek", "openai:local-1"] {
         let id: EngineId = s.parse().unwrap();
         assert_eq!(id.to_string(), s);
     }
