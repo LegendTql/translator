@@ -175,12 +175,75 @@ async fn http_403_is_unavailable() {
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
 
+/// Like Google merging lines: a multi-line `q` comes back as one line; a single line is echoed
+/// with `f` applied.
+fn merge_lines(f: fn(&str) -> String) -> impl Fn(&Request) -> ResponseTemplate {
+    move |r: &Request| {
+        let q = form_q(r);
+        gtx_reply(&if q.contains('\n') { q.replace('\n', " ") } else { f(&q) })
+    }
+}
+
 #[tokio::test]
-async fn line_count_mismatch_is_error() {
+async fn line_count_mismatch_retries_small_group_per_segment() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(merge_lines(|q| format!("T:{q}"))).mount(&server).await;
+    let out = run(&mt(&server.uri()), req("A\n\nB\n\nC\n", en(), "zh-Hans")).await.unwrap();
+    assert_eq!(out, "T:A\n\nT:B\n\nT:C\n");
+    let qs: Vec<String> = server.received_requests().await.unwrap().iter().map(form_q).collect();
+    assert_eq!(qs, ["A\nB\nC", "A", "B", "C"]);
+}
+
+#[tokio::test]
+async fn line_count_mismatch_on_large_group_is_unavailable_without_retries() {
     let server = MockServer::start().await;
     Mock::given(method("POST")).respond_with(gtx_reply("only one")).mount(&server).await;
+    let md: String = (0..20).map(|i| format!("P{i}")).collect::<Vec<_>>().join("\n\n");
+    let err = run(&mt(&server.uri()), req(&md, en(), "zh-Hans")).await.err().unwrap();
+    assert_eq!(err, EngineError::Unavailable(NAME.into()));
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn line_count_mismatch_in_per_segment_retry_is_unavailable() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(gtx_reply("a\nb\nc")).mount(&server).await;
     let err = run(&mt(&server.uri()), req("A\n\nB\n", en(), "zh-Hans")).await.err().unwrap();
-    assert_eq!(err, EngineError::Api(NAME.into(), "unexpected response".into()));
+    assert_eq!(err, EngineError::Unavailable(NAME.into()));
+    // The group, then the first segment alone; the second is not tried.
+    assert_eq!(server.received_requests().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn line_count_mismatch_on_single_segment_is_unavailable_without_retry() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(gtx_reply("a\nb")).mount(&server).await;
+    let err = run(&mt(&server.uri()), req("A", en(), "zh-Hans")).await.err().unwrap();
+    assert_eq!(err, EngineError::Unavailable(NAME.into()));
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn non_json_error_page_is_unavailable() {
+    let server = MockServer::start().await;
+    let page = "<html><body>Our systems have detected unusual traffic from your computer network.</body></html>";
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(503).set_body_string(page))
+        .mount(&server)
+        .await;
+    let err = run(&mt(&server.uri()), req("Hello", en(), "zh-Hans")).await.err().unwrap();
+    assert_eq!(err, EngineError::Unavailable(NAME.into()));
+}
+
+#[tokio::test]
+async fn json_error_body_is_api_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({"error": {"code": 500, "message": "Internal error"}})))
+        .mount(&server)
+        .await;
+    let err = run(&mt(&server.uri()), req("Hello", en(), "zh-Hans")).await.err().unwrap();
+    assert_eq!(err, EngineError::Api(NAME.into(), "HTTP 500".into()));
 }
 
 #[tokio::test]

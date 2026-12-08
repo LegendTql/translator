@@ -17,6 +17,9 @@ const NAME: &str = "Google Translate (free)";
 /// Most chars of joined text in one request.
 const MAX_CHARS: usize = 4_500;
 
+/// Largest group retried one segment per request after its reply had the wrong line count.
+const MAX_SPLIT_RETRY: usize = 8;
+
 /// Wait before the one retry after a 429.
 pub const RETRY_DELAY: Duration = Duration::from_secs(1);
 
@@ -43,7 +46,10 @@ impl SegmentTranslator for GoogleFreeEngine {
     }
 
     /// Tokenized segments are joined with `'\n'` and sent as one text; the reply is split on
-    /// `'\n'` again. Segments with nothing to translate are not sent.
+    /// `'\n'` again. Segments with nothing to translate are not sent. When a reply has the wrong
+    /// number of lines, a group of 2 to [`MAX_SPLIT_RETRY`] segments is sent again one segment
+    /// per request; otherwise, or if a retry fails too, the endpoint is
+    /// [`EngineError::Unavailable`].
     async fn translate_html(
         &self,
         segments: Vec<String>,
@@ -59,14 +65,23 @@ impl SegmentTranslator for GoogleFreeEngine {
         let mut out = segments;
         let todo: Vec<usize> = (0..tokenized.len()).filter(|&i| tokenized[i].has_text()).collect();
         for group in char_batches(&todo, |i| tokenized[i].text.chars().count()) {
-            let q = group.iter().map(|&i| tokenized[i].text.as_str()).collect::<Vec<_>>().join("\n");
-            let translated = self.post(&q, sl, tl).await?;
-            let lines: Vec<&str> = translated.split('\n').collect();
-            if lines.len() != group.len() {
-                return Err(EngineError::Api(NAME.into(), "unexpected response".into()));
-            }
+            let texts: Vec<&str> = group.iter().map(|&i| tokenized[i].text.as_str()).collect();
+            let lines = match self.post_lines(&texts, sl, tl).await? {
+                Some(lines) => lines,
+                None if (2..=MAX_SPLIT_RETRY).contains(&group.len()) => {
+                    let mut lines = Vec::with_capacity(texts.len());
+                    for t in &texts {
+                        match self.post_lines(&[t], sl, tl).await {
+                            Ok(Some(mut l)) => lines.append(&mut l),
+                            Ok(None) | Err(_) => return Err(EngineError::Unavailable(NAME.into())),
+                        }
+                    }
+                    lines
+                }
+                None => return Err(EngineError::Unavailable(NAME.into())),
+            };
             for (&i, line) in group.iter().zip(lines) {
-                out[i] = detokenize(line, &tokenized[i].tags);
+                out[i] = detokenize(&line, &tokenized[i].tags);
             }
         }
         Ok(out)
@@ -74,9 +89,17 @@ impl SegmentTranslator for GoogleFreeEngine {
 }
 
 impl GoogleFreeEngine {
+    /// Sends `texts` joined with `'\n'`; the reply's lines, or `None` if their count differs.
+    async fn post_lines(&self, texts: &[&str], sl: &str, tl: &str) -> Result<Option<Vec<String>>, EngineError> {
+        let translated = self.post(&texts.join("\n"), sl, tl).await?;
+        let lines: Vec<String> = translated.split('\n').map(str::to_string).collect();
+        Ok((lines.len() == texts.len()).then_some(lines))
+    }
+
     /// One request, retried once after [`Self::retry_delay`] on 429. 403, a second 429 or a
-    /// body that is not the expected JSON (Google's "Sorry…" page) mean the endpoint is
-    /// blocking us: [`EngineError::Unavailable`].
+    /// body that is not JSON (Google's "Sorry…" page, also with a 503) mean the endpoint is
+    /// blocking us: [`EngineError::Unavailable`]. Other non-2xx replies with a JSON body are
+    /// [`EngineError::Api`].
     async fn post(&self, q: &str, sl: &str, tl: &str) -> Result<String, EngineError> {
         let url = format!("{}/translate_a/single", self.base_url.trim_end_matches('/'));
         let unavailable = || EngineError::Unavailable(NAME.into());
@@ -101,10 +124,14 @@ impl GoogleFreeEngine {
                 _ => {}
             }
             let body = resp.text().await.map_err(|e| map_reqwest_error(NAME, &self.base_url, &e))?;
+            let json = serde_json::from_str::<Value>(&body).ok();
             if !(200..300).contains(&status) {
-                return Err(EngineError::Api(NAME.into(), format!("HTTP {status}")));
+                return match json {
+                    Some(_) => Err(EngineError::Api(NAME.into(), format!("HTTP {status}"))),
+                    None => Err(unavailable()),
+                };
             }
-            return serde_json::from_str::<Value>(&body).ok().and_then(|v| sentences(&v)).ok_or_else(unavailable);
+            return json.and_then(|v| sentences(&v)).ok_or_else(unavailable);
         }
     }
 }
