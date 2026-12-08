@@ -80,6 +80,22 @@ describe("styles.css", () => {
       expect(contrast(v["--on-close"], v["--close-hover"]), `${theme} ${v["--close-hover"]}`).toBeGreaterThanOrEqual(4.5);
     });
 
+    it(`${theme}: quick jump highlight: text on it is at least 4.5:1, its edge 3:1 on the input and output`, () => {
+      const v = { ...vars(":root {"), ...vars(marker) };
+      const bg = resolve(v, "--jump-bg");
+      // The input text (the textarea, over the mirror's mark) and the output text inside the span.
+      expect(contrast(resolve(v, "--fg"), bg), `${theme} input text on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(resolve(v, "--jump-fg"), bg), `${theme} output text on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      for (const surface of ["--card", "--output-bg", "--code-bg"]) {
+        expect(contrast(resolve(v, "--jump-edge"), v[surface]), `${theme} edge on ${surface}`).toBeGreaterThanOrEqual(3);
+      }
+      // Soft yellow in light (about #FFF3B0); a muted amber under light text in dark.
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(bg.slice(i, i + 2), 16));
+      expect(r >= g && g > b, `${theme} ${bg} is yellow/amber`).toBe(true);
+      if (theme === "light") expect(luminance(bg)).toBeGreaterThan(0.8);
+      else expect(luminance(bg)).toBeLessThan(0.1);
+    });
+
     it(`${theme}: the card is opaque, so the desktop doesn't show through it`, () => {
       const v = { ...vars(":root {"), ...vars(marker) };
       expect(v["--card"]).toMatch(/^#[0-9a-f]{6}$/i);
@@ -182,6 +198,40 @@ describe("styles.css", () => {
     expect(rule(".output")).toMatch(/font-size:\s*var\(--font-size\);/);
     expect(rule(".output pre.raw")).toMatch(/font-size:\s*var\(--font-size\);/);
     expect(rule("button, select")).toMatch(/font-size:\s*calc\(12 \* var\(--px\)\);/);
+  });
+
+  it("quick jump: the mirror behind the textarea lays text out exactly like it", () => {
+    const input = block(".input");
+    const mirror = block(".mirror");
+    for (const k of ["font", "padding", "margin", "border", "letter-spacing", "tab-size"]) {
+      expect(mirror[k], `.mirror ${k}`).toBeDefined();
+      expect(mirror[k], `.mirror ${k}`).toBe(input[k]);
+    }
+    // A textarea wraps like this; the mirror must too.
+    expect(mirror["white-space"]).toBe("pre-wrap");
+    expect(mirror["overflow-wrap"]).toBe("break-word");
+    expect(mirror["box-sizing"] ?? "border-box").toBe("border-box");
+    // Behind the textarea, never in the way, its own text invisible; the textarea is see-through above it.
+    expect(mirror.position).toBe("absolute");
+    expect(mirror["pointer-events"]).toBe("none");
+    expect(mirror.color).toBe("transparent");
+    expect(mirror.overflow).toBe("hidden");
+    expect(input.position).toBe("relative");
+    expect(input.background).toBe("transparent");
+    expect(block(".input-wrap").position).toBe("relative");
+  });
+
+  it("quick jump: both highlights use the theme colours and don't change the layout", () => {
+    const mark = block(".mirror mark.jump");
+    expect(mark.background).toBe("var(--jump-bg)");
+    expect(mark.color).toBe("transparent");
+    const span = block(".output .jump");
+    expect(span.background).toBe("var(--jump-bg)");
+    expect(span.color).toBe("var(--jump-fg)");
+    for (const d of [mark, span]) {
+      expect(d["box-shadow"]).toMatch(/var\(--jump-edge\)/);
+      for (const k of ["padding", "margin", "border", "font", "font-size", "font-weight", "line-height"]) expect(d[k], k).toBeUndefined();
+    }
   });
 
   it("without any script the card still appears: a CSS fallback reveals it after 1.5 s, even with reduced motion", () => {

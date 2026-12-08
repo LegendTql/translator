@@ -41,14 +41,17 @@
         </button>
       </header>
       <main id="stack" class="stack">
-        <textarea
-          id="input"
-          class="input"
-          autofocus
-          spellcheck="false"
-          aria-label="Text to translate"
-          placeholder="Type or paste text (Ctrl+Enter translates now)"
-        ></textarea>
+        <div class="input-wrap">
+          <div id="input-mirror" class="mirror" aria-hidden="true"></div>
+          <textarea
+            id="input"
+            class="input"
+            autofocus
+            spellcheck="false"
+            aria-label="Text to translate"
+            placeholder="Type or paste text (Ctrl+Enter translates now)"
+          ></textarea>
+        </div>
         <div
           id="splitter"
           class="splitter"

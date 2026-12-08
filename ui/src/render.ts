@@ -1,7 +1,7 @@
 // Markdown → sanitized HTML for the output pane and "Copy formatted" (spec §5.8).
 // Pure DOM code, no Tauri imports, so it runs under vitest + jsdom.
 import DOMPurify from "dompurify";
-import { Marked } from "marked";
+import { Marked, type Token } from "marked";
 
 // GFM; a single newline is a line break so plain text keeps its lines.
 // Task-list checkboxes become text: the sanitizer forbids <input>, which would drop the check state.
@@ -56,6 +56,11 @@ export function renderMarkdown(md: string): string {
   const box = document.createElement("div");
   box.append(frag);
   return box.innerHTML;
+}
+
+/** Block tokens, lexed with the output's own marked setup, so quick jump reads the input's blocks as the output's are rendered. */
+export function lexMarkdown(md: string): Token[] {
+  return marked.lexer(md);
 }
 
 /** Clipboard payloads: the Markdown as returned, and the same sanitized HTML the pane shows. */

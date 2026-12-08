@@ -6,6 +6,7 @@ import "@fontsource/inter/600.css";
 import "@fontsource/jetbrains-mono/400.css";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as api from "./api";
+import { attachJump, type Jump } from "./jump";
 import { copyPayloads, renderMarkdown } from "./render";
 import { isSettingsOpen, openSettings } from "./settings-view";
 import { initial, statusText, update, type Effect, type Event, type State } from "./state";
@@ -25,6 +26,7 @@ const el = {
   minimize: $<HTMLButtonElement>("minimize"),
   close: $<HTMLButtonElement>("close"),
   input: $<HTMLTextAreaElement>("input"),
+  mirror: $<HTMLDivElement>("input-mirror"),
   output: $<HTMLDivElement>("output"),
   viewRendered: $<HTMLButtonElement>("view-rendered"),
   viewMarkdown: $<HTMLButtonElement>("view-markdown"),
@@ -42,6 +44,7 @@ let state: State = initial([], "");
 let langs: api.Languages = { sources: [], targets: [] };
 let debounceMs = 700;
 let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+let jump: Jump | null = null;
 
 function dispatch(e: Event): void {
   const [next, effects] = update(state, e);
@@ -172,6 +175,8 @@ function renderOutput(): void {
   } else {
     el.output.innerHTML = renderMarkdown(state.output);
   }
+  // A new translation, a streamed chunk or a view switch: the old highlights and alignment are gone.
+  jump?.outputChanged();
 }
 
 // ---- Splitter: the input's share of the stack, kept in localStorage per layout ----
@@ -353,6 +358,14 @@ function wire(): void {
   syncSplitter();
   wireSplitter();
   wireWindow();
+  // Quick jump between input and output, in the Rendered view only; Esc is the sheet's while it is open.
+  jump = attachJump({
+    input: el.input,
+    mirror: el.mirror,
+    output: el.output,
+    enabled: () => state.view === "rendered" && state.engine !== "" && state.output !== "",
+    blocked: isSettingsOpen,
+  });
   // `replacedAll` must be read before the edit: does the selection cover the whole non-empty value?
   let replacedAll = false;
   el.input.addEventListener("beforeinput", () => {

@@ -134,6 +134,8 @@ async function typeAndTranslate(text: string): Promise<void> {
 }
 
 beforeAll(async () => {
+  // jsdom has no scrollIntoView; quick jump scrolls the output highlight into view.
+  Element.prototype.scrollIntoView = () => {};
   // A stored share outside the allowed range is clamped when restored.
   localStorage.setItem("translator.split", "90");
   // Narrow-window match, switchable by the tests below.
@@ -497,6 +499,71 @@ describe("main", () => {
     windowResized();
     await flush();
     expect(root.hasAttribute("data-maximized")).toBe(false);
+  });
+
+  it("quick jump is wired: both directions, Esc, Markdown view, editing; copies are unchanged", async () => {
+    await typeAndTranslate("One here. Two here.");
+    const seq = vi.mocked(api.translate).mock.lastCall![0];
+    emitUpdate(seq, { kind: "chunk", text: "Eins *hier*. Zwei hier." });
+    emitUpdate(seq, { kind: "done" });
+    await flush();
+    const input = byId<HTMLTextAreaElement>("input");
+    const output = byId("output");
+    const mirror = byId("input-mirror");
+    expect(mirror.closest(".input-wrap")).toBe(input.closest(".input-wrap"));
+    expect(mirror.getAttribute("aria-hidden")).toBe("true");
+    const mark = () => mirror.querySelector("mark.jump")?.textContent ?? null;
+    const doc = document as unknown as { caretPositionFromPoint?: unknown };
+    const clickAt = (needle: string) => {
+      const walker = document.createTreeWalker(output, NodeFilter.SHOW_TEXT);
+      let node: Text | null = null;
+      for (let n = walker.nextNode(); n && !node; n = walker.nextNode()) if ((n as Text).data.includes(needle)) node = n as Text;
+      const target = node ?? output;
+      doc.caretPositionFromPoint = () => (node ? { offsetNode: node, offset: node.data.indexOf(needle) } : null);
+      (target instanceof Text ? target.parentElement! : target).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    };
+    try {
+      clickAt("Zwei");
+      expect(mark()).toBe("Two here.");
+      expect(input.selectionStart).toBe("One here. ".length);
+      // Esc without Ctrl clears.
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      expect(mark()).toBeNull();
+
+      // Input → output, after the debounce.
+      input.focus();
+      input.setSelectionRange(1, 1);
+      input.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 150));
+      expect([...output.querySelectorAll("span.jump")].map((s) => s.textContent).join("")).toBe("Eins hier.");
+      // Copying while highlighted: the Markdown and freshly rendered HTML, no highlight markup.
+      vi.mocked(api.copyFormatted).mockClear();
+      key("c", { altKey: true });
+      await flush();
+      const [html, md] = vi.mocked(api.copyFormatted).mock.lastCall!;
+      expect(md).toBe("Eins *hier*. Zwei hier.");
+      expect(html).not.toContain("jump");
+      expect(html).toContain("<em>hier</em>");
+
+      // Markdown view: switching clears, and there is no jump there.
+      clickAt("Zwei");
+      expect(mark()).toBe("Two here.");
+      key("m");
+      expect(mark()).toBeNull();
+      expect(output.querySelector("span.jump")).toBeNull();
+      clickAt("Zwei");
+      expect(mark()).toBeNull();
+      key("m");
+
+      // Editing clears.
+      clickAt("Zwei");
+      expect(mark()).toBe("Two here.");
+      input.value = "One here. Two here!";
+      input.dispatchEvent(new Event("input"));
+      expect(mark()).toBeNull();
+    } finally {
+      delete doc.caretPositionFromPoint;
+    }
   });
 
   it("index.html hides the card until the theme is applied", () => {

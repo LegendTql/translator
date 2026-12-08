@@ -49,6 +49,10 @@
   --sheet-shadow: 0 20px 50px rgba(20, 20, 30, 0.3);
   --group-bg: #ffffff;
   --group-hair: #e4e4ea;
+  /* Quick jump highlight (jump.ts): text on it ≥ 4.5:1, its edge ≥ 3:1 on the input, output and code. */
+  --jump-bg: #fff3b0;
+  --jump-fg: var(--fg);
+  --jump-edge: #a87a00;
   --font-ui: Inter, "Segoe UI", system-ui, "Microsoft YaHei UI", "PingFang SC", sans-serif;
   --font-code: "JetBrains Mono", "Cascadia Mono", Consolas, "Microsoft YaHei UI", ui-monospace, monospace;
   /* Text size (12–20): the input and output text size. Every other font size is written as
@@ -92,6 +96,9 @@
     --sheet-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
     --group-bg: #2c2c2f;
     --group-hair: #3d3d41;
+    --jump-bg: #5c4a12;
+    --jump-fg: var(--fg);
+    --jump-edge: #c9971f;
     color-scheme: dark;
   }
 }
@@ -125,6 +132,9 @@
   --sheet-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
   --group-bg: #2c2c2f;
   --group-hair: #3d3d41;
+  --jump-bg: #5c4a12;
+  --jump-fg: var(--fg);
+  --jump-edge: #c9971f;
   color-scheme: dark;
 }
 
@@ -265,7 +275,17 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
   grid-template-rows: minmax(0, var(--split, 35%)) auto minmax(0, 1fr);
 }
 
+/* The input, with the quick jump mirror behind it (jump.ts). The mirror lays the text out exactly like the
+   textarea (font, padding, wrapping; jump.ts copies the size and scroll) with invisible text, so only its
+   <mark> shows through the transparent textarea, under the textarea's own text. */
+.input-wrap {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
 .input {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
@@ -277,7 +297,29 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
   background: transparent;
   color: var(--fg);
   font: var(--font-size)/1.6 var(--font-code);
+  letter-spacing: normal;
+  tab-size: 8;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
+
+.mirror {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  pointer-events: none;
+  margin: 0;
+  padding: 16px 22px;
+  border: 0;
+  font: var(--font-size)/1.6 var(--font-code);
+  letter-spacing: normal;
+  tab-size: 8;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  color: transparent;
+}
+.mirror mark.jump { background: var(--jump-bg); color: transparent; border-radius: 2px; box-shadow: 0 0 0 1px var(--jump-edge); }
 .input::placeholder { color: var(--muted); opacity: 1; }
 .input:focus { outline: none; }
 /* The input is focused nearly always: a tint and an underline instead of a ring. */
@@ -428,6 +470,9 @@ html[data-layout="side"] .foot .to-stacked { display: block; }
 .output table { border-collapse: collapse; font-size: calc(14 * var(--px)); }
 .output th, .output td { border: 1px solid var(--hair); padding: 4px 10px; text-align: left; }
 .output th { font-weight: 600; background: var(--code-bg); }
+
+/* Quick jump: the output text matching the input caret. No padding or border, so nothing moves. */
+.output .jump { background: var(--jump-bg); color: var(--jump-fg); border-radius: 2px; box-shadow: 0 0 0 1px var(--jump-edge); }
 
 /* Markdown view: the raw text */
 .output pre.raw {
