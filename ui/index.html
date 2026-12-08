@@ -4,9 +4,42 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Translator</title>
+    <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
-    <div id="app"></div>
+    <header class="topbar">
+      <span id="status" class="status"></span>
+      <span id="status-hint" class="hint" hidden>(Ctrl+L)</span>
+      <select id="target" title="Target language" aria-label="Target language">
+        <option value="" disabled hidden>Target</option>
+      </select>
+      <select id="engine" title="Engine (Ctrl+E)" aria-label="Engine"></select>
+      <button id="settings" class="icon" title="Settings (Ctrl+,)" aria-label="Settings">⚙</button>
+    </header>
+    <main class="panes">
+      <textarea
+        id="input"
+        class="input"
+        autofocus
+        spellcheck="false"
+        aria-label="Text to translate"
+        placeholder="Paste or type text to translate (Ctrl+Enter translates now)"
+      ></textarea>
+      <section class="right">
+        <div id="output" class="output" aria-live="polite"></div>
+        <div class="actions">
+          <div class="toggle" role="group" aria-label="Output view (Ctrl+M)">
+            <button id="view-rendered" title="Rendered (Ctrl+M)">Rendered</button>
+            <button id="view-markdown" title="Markdown (Ctrl+M)">Markdown</button>
+          </div>
+          <button id="copy" title="Copy Markdown (Ctrl+Shift+C)">Copy</button>
+          <button id="copy-formatted" title="Copy formatted (Ctrl+Alt+C)">Copy formatted</button>
+        </div>
+        <div id="error" class="error" role="alert" hidden></div>
+        <div id="truncated" class="truncated" hidden>(translation cut off)</div>
+        <ul id="notices" class="notices"></ul>
+      </section>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
