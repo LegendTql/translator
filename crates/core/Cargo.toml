@@ -16,6 +16,8 @@ tokio-util = "0.7"
 futures = "0.3"
 async-trait = "0.1"
 eventsource-stream = "0.2"
+scraper = "0.29"
+html-escape = "0.3"
 
 [dev-dependencies]
 tempfile = "3"

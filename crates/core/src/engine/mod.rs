@@ -3,6 +3,7 @@
 pub mod anthropic;
 pub mod openai;
 pub mod prompt;
+pub mod segments;
 pub mod sse;
 
 use std::fmt;
