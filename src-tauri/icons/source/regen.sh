@@ -15,8 +15,10 @@ if [[ "${REBUILD_SVG:-0}" == 1 ]]; then
 fi
 
 # 1. Master PNG (transparent outside the rounded tile), then the full set from the Tauri CLI.
-rsvg-convert -w 1024 -h 1024 "$HERE/icon.svg" -o "$HERE/icon-1024.png"
-"$REPO/ui/node_modules/.bin/tauri" icon "$HERE/icon-1024.png" -o "$TMP/gen" >"$TMP/tauri.log" 2>&1 || { cat "$TMP/tauri.log"; exit 1; }
+#    The committed icon-1024.png is refreshed only by a default run; with OUT_DIR the source folder is untouched.
+if [[ $# -ge 1 ]]; then MASTER="$TMP/icon-1024.png"; else MASTER="$HERE/icon-1024.png"; fi
+rsvg-convert -w 1024 -h 1024 "$HERE/icon.svg" -o "$MASTER"
+"$REPO/ui/node_modules/.bin/tauri" icon "$MASTER" -o "$TMP/gen" >"$TMP/tauri.log" 2>&1 || { cat "$TMP/tauri.log"; exit 1; }
 # Only the desktop set is kept (tauri.conf.json bundle.icon + icon.png).
 for f in 32x32.png 64x64.png 128x128.png 128x128@2x.png icon.png icon.icns icon.ico; do cp "$TMP/gen/$f" "$OUT/$f"; done
 

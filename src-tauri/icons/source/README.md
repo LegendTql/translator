@@ -15,10 +15,10 @@ Do not run `tauri icon` on its own: it overwrites the 16/24/32 px entries with p
 
 ```sh
 src-tauri/icons/source/regen.sh            # writes src-tauri/icons/*
-src-tauri/icons/source/regen.sh /tmp/out   # or into another folder
+src-tauri/icons/source/regen.sh /tmp/out   # or into another folder (this folder is not written)
 ```
 
-It renders `icon-1024.png`, runs `tauri icon` into a temp folder, copies the desktop set
+It renders `icon-1024.png` (into this folder on a default run, into a temp folder when OUT_DIR is given), runs `tauri icon` into a temp folder, copies the desktop set
 (`32x32.png 64x64.png 128x128.png 128x128@2x.png icon.png icon.icns icon.ico`), then replaces the
 16/24/32 px ICO entries and `32x32.png` with native renders of `icon-16.svg` / `icon-small.svg`
 (`patch_ico.py`), and lists the ICO entries (`icoinfo.py`). Expected: 16, 24, 32, 48, 64, 256.
