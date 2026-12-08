@@ -95,7 +95,8 @@ pub enum EngineError {
     InvalidKey(String),
     #[error("{0} rate limit reached — try again shortly")]
     RateLimited(String),
-    #[error("Can't reach {0} — is the server running?")]
+    /// Holds the engine's base URL; the wording depends on whether it is a local server.
+    #[error("{}", unreachable_message(.0))]
     Unreachable(String),
     #[error("{0} did not respond in time")]
     Timeout(String),
@@ -174,10 +175,60 @@ pub fn map_reqwest_error(engine: &str, url: &str, e: &reqwest::Error) -> EngineE
     }
 }
 
-pub fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
+/// "Can't reach" text for a base URL: a local server may simply not be running, while a
+/// cloud service is usually blocked by the network or a missing proxy.
+pub fn unreachable_message(url: &str) -> String {
+    if is_local_url(url) {
+        format!("Can't reach {url} — is the server running?")
+    } else {
+        format!("Can't reach {url} — check your internet connection or proxy (Settings › Network)")
+    }
+}
+
+/// True when the URL's host is `localhost`, `127.0.0.1` or `[::1]`.
+pub fn is_local_url(url: &str) -> bool {
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| matches!(h, "localhost" | "127.0.0.1" | "[::1]")))
+        .unwrap_or(false)
+}
+
+/// Byte range of the password in a proxy URL (`scheme://user:password@host…`), if any.
+/// Works on raw text, so it also covers URLs that do not parse.
+fn proxy_password_range(url: &str) -> Option<std::ops::Range<usize>> {
+    let start = url.find("://").map_or(0, |i| i + 3);
+    let rest = &url[start..];
+    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    let userinfo = &authority[..authority.rfind('@')?];
+    let colon = userinfo.find(':')?;
+    Some(start + colon + 1..start + userinfo.len())
+}
+
+/// The proxy URL with its password replaced by `***`, safe for errors and logs.
+pub fn redact_proxy(url: &str) -> String {
+    match proxy_password_range(url) {
+        Some(r) => format!("{}***{}", &url[..r.start], &url[r.end..]),
+        None => url.to_string(),
+    }
+}
+
+/// The shared HTTP client. With `proxy` set, every request goes through it (this overrides the
+/// system proxy); with `None`, the system proxy (Windows settings) and proxy environment
+/// variables apply. Errors are user-facing and never contain the proxy password.
+pub fn http_client(proxy: Option<&str>) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
-        .read_timeout(Duration::from_secs(60))
-        .build()
-        .expect("reqwest client")
+        .read_timeout(Duration::from_secs(60));
+    if let Some(url) = proxy {
+        let p = reqwest::Proxy::all(url)
+            .map_err(|_| format!("Proxy {} is not a valid URL", redact_proxy(url)))?;
+        builder = builder.proxy(p);
+    }
+    builder.build().map_err(|e| {
+        let mut msg = format!("Could not set up the network connection: {e}");
+        if let Some(r) = proxy.and_then(|u| proxy_password_range(u).map(|r| &u[r])).filter(|p| !p.is_empty()) {
+            msg = msg.replace(r, "***");
+        }
+        msg
+    })
 }

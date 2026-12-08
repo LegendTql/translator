@@ -192,3 +192,49 @@ fn old_settings_without_deepseek_model_load() {
     assert_eq!(s.debounce_ms, 900);
     assert!(!dir.path().join("settings.json.bad").exists());
 }
+
+#[test]
+fn proxy_defaults_to_none_and_accepts_supported_schemes() {
+    assert_eq!(Settings::default().proxy_url, None);
+    for p in ["http://127.0.0.1:7890", "https://proxy.example.com:443", "socks5://user:pw@10.0.0.1:1080", "HTTP://host:1", ""] {
+        let d = Settings { proxy_url: Some(p.into()), ..Default::default() };
+        assert_eq!(d.validate(), Ok(()), "{p}");
+    }
+}
+
+#[test]
+fn validate_rejects_proxy_with_other_scheme() {
+    for p in ["ftp://user:s3cret@host:21", "127.0.0.1:7890", "socks4://host:1080", "user:s3cret@host:8080"] {
+        let d = Settings { proxy_url: Some(p.into()), ..Default::default() };
+        let e = d.validate().unwrap_err();
+        assert_eq!(e, SettingsError::InvalidProxy, "{p}");
+        assert_eq!(e.to_string(), "Proxy must start with http://, https:// or socks5://");
+    }
+}
+
+#[test]
+fn proxy_is_trimmed_and_blank_means_none() {
+    let with = |p: Option<&str>| Settings { proxy_url: p.map(str::to_string), ..Default::default() };
+    assert_eq!(with(None).proxy(), None);
+    assert_eq!(with(Some("  ")).proxy(), None);
+    assert_eq!(with(Some(" http://h:1 ")).proxy(), Some("http://h:1"));
+}
+
+#[test]
+fn old_settings_without_new_fields_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("settings.json");
+    let mut v = serde_json::to_value(Settings::default()).unwrap();
+    let obj = v.as_object_mut().unwrap();
+    // Later tasks add their fields here.
+    let new_fields: &[&str] = &["proxy_url"];
+    for field in new_fields {
+        assert!(obj.remove(*field).is_some(), "{field} is not serialized");
+    }
+    v["debounce_ms"] = serde_json::json!(900);
+    std::fs::write(&p, v.to_string()).unwrap();
+    let s = load(&p);
+    assert_eq!(s.debounce_ms, 900);
+    assert_eq!(s.proxy_url, None);
+    assert!(!dir.path().join("settings.json.bad").exists());
+}

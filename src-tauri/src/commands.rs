@@ -25,7 +25,8 @@ pub struct AppState {
     detector: RwLock<Detector>,
     jobs: Jobs,
     secrets: Arc<dyn SecretStore>,
-    client: reqwest::Client,
+    /// Rebuilt when the proxy setting changes; engines take a clone per job.
+    client: RwLock<reqwest::Client>,
 }
 
 impl AppState {
@@ -34,13 +35,19 @@ impl AppState {
         let settings_path = config_dir.join("settings.json");
         let settings = load_settings(&settings_path);
         let detector = Detector::new(&settings.recognized_languages());
+        // A proxy that passes validation but does not build (e.g. a hand-edited file) must not
+        // stop the app from starting: fall back to the system proxy until it is fixed.
+        let client = http_client(settings.proxy()).unwrap_or_else(|e| {
+            eprintln!("{e}; using the system proxy instead");
+            http_client(None).expect("HTTP client without a manual proxy")
+        });
         Self {
             settings_path,
             settings: Mutex::new(settings),
             detector: RwLock::new(detector),
             jobs: Jobs::new(),
             secrets,
-            client: http_client(),
+            client: RwLock::new(client),
         }
     }
 
@@ -173,7 +180,8 @@ fn build_engine(
 /// its output belongs to an older request and must not keep streaming in.
 fn engine_for_job(state: &AppState, engine: &str) -> Result<Arc<dyn Translator>, String> {
     let settings = state.settings.lock().unwrap();
-    build_engine(&settings, state.secrets.as_ref(), engine, &state.client)
+    let client = state.client.read().unwrap().clone();
+    build_engine(&settings, state.secrets.as_ref(), engine, &client)
         .inspect_err(|_| state.jobs.cancel_all())
 }
 
@@ -192,8 +200,17 @@ pub fn get_settings(state: State<'_, AppState>) -> SettingsDto {
 
 #[tauri::command]
 pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), String> {
+    apply_settings(&state, settings)
+}
+
+/// Validates, builds the HTTP client for the new proxy setting, then saves and applies.
+/// A proxy the client cannot use refuses the save, so a broken file is never written.
+fn apply_settings(state: &AppState, settings: Settings) -> Result<(), String> {
+    settings.validate().map_err(|e| e.to_string())?;
+    let client = http_client(settings.proxy())?;
     translator_core::save_settings(&state.settings_path, &settings).map_err(|e| e.to_string())?;
     *state.detector.write().unwrap() = Detector::new(&settings.recognized_languages());
+    *state.client.write().unwrap() = client;
     *state.settings.lock().unwrap() = settings;
     Ok(())
 }
@@ -327,12 +344,37 @@ mod tests {
     }
 
     #[test]
+    fn unusable_proxy_refuses_the_save() {
+        let dir = std::env::temp_dir().join(format!("translator-commands-test-proxy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = AppState::new(dir.clone(), Arc::new(MemorySecrets::default()));
+        let bad = Settings { proxy_url: Some("http://user:s3cret@[bad".into()), ..Default::default() };
+        let e = apply_settings(&state, bad).unwrap_err();
+        assert!(e.starts_with("Proxy "), "{e}");
+        assert!(!e.contains("s3cret"), "{e}");
+        assert!(!dir.join("settings.json").exists());
+        assert_eq!(state.settings.lock().unwrap().proxy_url, None);
+
+        let wrong_scheme = Settings { proxy_url: Some("ftp://h:21".into()), ..Default::default() };
+        assert_eq!(
+            apply_settings(&state, wrong_scheme).unwrap_err(),
+            "Proxy must start with http://, https:// or socks5://"
+        );
+
+        let good = Settings { proxy_url: Some("socks5://127.0.0.1:1080".into()), ..Default::default() };
+        apply_settings(&state, good).unwrap();
+        assert_eq!(state.settings.lock().unwrap().proxy(), Some("socks5://127.0.0.1:1080"));
+        assert!(dir.join("settings.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn free_google_is_first_and_keyless() {
         let entries = engine_entries(&Settings::default());
         assert_eq!(entries[0], ("google-free".to_string(), "Google Translate (free)".to_string(), false));
         assert!(entries.contains(&("google".to_string(), "Google Cloud".to_string(), true)));
         let secrets = MemorySecrets::default();
-        assert!(build_engine(&Settings::default(), &secrets, "google-free", &http_client()).is_ok());
+        assert!(build_engine(&Settings::default(), &secrets, "google-free", &http_client(None).unwrap()).is_ok());
     }
 
     /// A Credential Manager that fails every call.
@@ -352,7 +394,7 @@ mod tests {
     #[test]
     fn free_google_does_not_read_the_secret_store() {
         let s = Settings::default();
-        assert!(build_engine(&s, &BrokenSecrets, "google-free", &http_client()).is_ok());
-        assert!(build_engine(&s, &BrokenSecrets, "claude", &http_client()).is_err());
+        assert!(build_engine(&s, &BrokenSecrets, "google-free", &http_client(None).unwrap()).is_ok());
+        assert!(build_engine(&s, &BrokenSecrets, "claude", &http_client(None).unwrap()).is_err());
     }
 }

@@ -13,7 +13,7 @@ use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 const NAME: &str = "Google Translate (free)";
 
 fn engine(base: &str) -> GoogleFreeEngine {
-    GoogleFreeEngine { base_url: base.into(), client: http_client(), retry_delay: Duration::from_millis(10) }
+    GoogleFreeEngine { base_url: base.into(), client: http_client(None).unwrap(), retry_delay: Duration::from_millis(10) }
 }
 
 fn mt(base: &str) -> MtTranslator<GoogleFreeEngine> {

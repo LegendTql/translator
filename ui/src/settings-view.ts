@@ -5,7 +5,7 @@ import type { OpenAiProfile, Rule, Settings } from "./api";
 /** The editable part of Settings; everything else (version, last_engine) comes from the base. */
 export type SettingsRows = Pick<
   Settings,
-  "rules" | "fallback_target" | "fallback_target_alt" | "default_engine" | "debounce_ms" | "claude_model" | "deepseek_model" | "openai_profiles"
+  "rules" | "fallback_target" | "fallback_target_alt" | "default_engine" | "debounce_ms" | "claude_model" | "deepseek_model" | "openai_profiles" | "proxy_url"
 >;
 
 /** Appends a rule for the first source without one, targeting `fallback`; unchanged if all have one. */
@@ -50,6 +50,7 @@ export function rowsToSettings(base: Settings | api.SettingsDto, rows: SettingsR
       base_url: p.base_url.trim(),
       model: p.model.trim(),
     })),
+    proxy_url: rows.proxy_url?.trim() || null,
   };
 }
 
@@ -126,6 +127,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       claude_model: dto.claude_model,
       deepseek_model: dto.deepseek_model,
       openai_profiles: dto.openai_profiles.map((p) => ({ ...p })),
+      proxy_url: dto.proxy_url ?? null,
     };
     const hasKey = (id: string) => dto.keys_set[id] === true;
     const keys = { claude: keyRow("claude", hasKey("claude")), deepseek: keyRow("deepseek", hasKey("deepseek")), google: keyRow("google", hasKey("google")), deepl: keyRow("deepl", hasKey("deepl")) };
@@ -228,6 +230,9 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     drawProfiles();
     drawDefault();
 
+    const proxy = text(rows.proxy_url ?? "", (v) => (rows.proxy_url = v));
+    Object.assign(proxy, { placeholder: "e.g. http://127.0.0.1:7890", autocomplete: "off", spellcheck: false });
+
     const debounce = h("input", { type: "number", min: "200", max: "5000", step: "100", value: String(rows.debounce_ms) });
     debounce.addEventListener("input", () => (rows.debounce_ms = Number(debounce.value)));
 
@@ -267,6 +272,10 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
             drawDefault();
           }),
         ),
+      ),
+      group("Network",
+        field("Proxy (optional)", proxy),
+        h("p", { className: "help", textContent: "Leave empty to use Windows' proxy settings" }),
       ),
       group("Behavior",
         field("Debounce (ms)", debounce),

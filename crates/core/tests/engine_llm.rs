@@ -23,7 +23,7 @@ fn claude(base: &str, key: Option<&str>) -> ClaudeEngine {
         base_url: base.into(),
         model: "claude-haiku-5-5".into(),
         api_key: key.map(Into::into),
-        client: http_client(),
+        client: http_client(None).unwrap(),
     }
 }
 
@@ -33,7 +33,7 @@ fn openai(base: &str, key: Option<&str>) -> OpenAiEngine {
         base_url: base.into(),
         model: "m1".into(),
         api_key: key.map(Into::into),
-        client: http_client(),
+        client: http_client(None).unwrap(),
     }
 }
 
@@ -275,7 +275,7 @@ async fn smoke_openai() {
         base_url: "https://api.openai.com/v1".into(),
         model: "gpt-4o-mini".into(),
         api_key: Some(key),
-        client: http_client(),
+        client: http_client(None).unwrap(),
     };
     let (chunks, err) = collect(&e, "Good morning").await;
     assert_eq!(err, None);

@@ -22,7 +22,7 @@ fn google(base: &str, key: Option<&str>) -> MtTranslator<GoogleEngine> {
     MtTranslator(GoogleEngine {
         base_url: base.into(),
         api_key: key.map(Into::into),
-        client: http_client(),
+        client: http_client(None).unwrap(),
     })
 }
 
@@ -30,7 +30,7 @@ fn deepl(base: &str, key: Option<&str>) -> MtTranslator<DeeplEngine> {
     MtTranslator(DeeplEngine {
         base_url_override: Some(base.into()),
         api_key: key.map(Into::into),
-        client: http_client(),
+        client: http_client(None).unwrap(),
     })
 }
 
@@ -332,7 +332,7 @@ async fn smoke_deepl() {
     let t = MtTranslator(DeeplEngine {
         base_url_override: None,
         api_key: Some(key),
-        client: http_client(),
+        client: http_client(None).unwrap(),
     });
     let out = run(&t, req(SAMPLE, en(), "zh-Hans")).await.unwrap();
     println!("{}", text(&out));

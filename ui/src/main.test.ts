@@ -16,6 +16,7 @@ const settingsDto = {
   claude_model: "claude-haiku-5-5",
   deepseek_model: "deepseek-chat",
   openai_profiles: [],
+  proxy_url: null,
   keys_set: { claude: true },
 };
 

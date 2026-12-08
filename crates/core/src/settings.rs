@@ -32,6 +32,10 @@ pub struct Settings {
     #[serde(default = "default_deepseek_model")]
     pub deepseek_model: String,
     pub openai_profiles: Vec<OpenAiProfile>,
+    /// Manual proxy for every engine (`http://`, `https://` or `socks5://`); overrides the
+    /// system proxy. `None` or blank uses the system proxy.
+    #[serde(default)]
+    pub proxy_url: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Error)]
@@ -48,6 +52,8 @@ pub enum SettingsError {
     IncompleteProfile(String),
     #[error("DeepSeek model can't be empty")]
     EmptyDeepSeekModel,
+    #[error("Proxy must start with http://, https:// or socks5://")]
+    InvalidProxy,
     #[error("Could not write settings: {0}")]
     Io(String),
 }
@@ -78,6 +84,7 @@ impl Default for Settings {
             claude_model: "claude-haiku-5-5".into(),
             deepseek_model: default_deepseek_model(),
             openai_profiles: Vec::new(),
+            proxy_url: None,
         }
     }
 }
@@ -101,12 +108,23 @@ impl Settings {
         if self.deepseek_model.trim().is_empty() {
             return Err(SettingsError::EmptyDeepSeekModel);
         }
+        if let Some(p) = self.proxy() {
+            let lower = p.to_ascii_lowercase();
+            if !["http://", "https://", "socks5://"].iter().any(|s| lower.starts_with(s)) {
+                return Err(SettingsError::InvalidProxy);
+            }
+        }
         for p in &self.openai_profiles {
             if [&p.name, &p.base_url, &p.model].iter().any(|f| f.trim().is_empty()) {
                 return Err(SettingsError::IncompleteProfile(p.name.clone()));
             }
         }
         Ok(())
+    }
+
+    /// The manual proxy URL, trimmed; `None` when unset or blank.
+    pub fn proxy(&self) -> Option<&str> {
+        self.proxy_url.as_deref().map(str::trim).filter(|p| !p.is_empty())
     }
 
     /// Rule sources, rule-target bases and fallback bases; deduplicated, in first-seen order.

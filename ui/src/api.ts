@@ -18,6 +18,8 @@ export interface Settings {
   claude_model: string;
   deepseek_model: string;
   openai_profiles: OpenAiProfile[];
+  /** Manual proxy for all engines; `null` uses the system proxy. */
+  proxy_url: string | null;
 }
 export interface SettingsDto extends Settings { keys_set: Record<string, boolean> }
 export interface Languages {

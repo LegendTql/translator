@@ -64,6 +64,22 @@ run's `translator-windows-installer` artifact.
 | Google Cloud | API key | Official Cloud Translation API (v2, HTML mode). |
 | DeepL | API key | Free (`…:fx`) and Pro keys. |
 
+## Network and proxies
+
+- By default every engine uses the **Windows proxy settings** (Settings › Network & internet ›
+  Proxy, the same ones browsers use) and the `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`
+  environment variables. A proxy set only through an automatic configuration (PAC) script
+  is not picked up: enter it under Settings › Network instead.
+- **Settings › Network › Proxy (optional)** overrides that for all engines, local
+  OpenAI-compatible servers included. Accepted: `http://`, `https://` and `socks5://` URLs,
+  e.g. `http://127.0.0.1:7890` or `socks5://user:password@10.0.0.1:1080`. Leave it empty to
+  go back to the Windows settings. A proxy URL the app cannot use is refused when saving.
+- The proxy is stored in `settings.json` in plain text, password included. Error messages
+  never show the password.
+- When an engine cannot connect, the message names its URL and says "check your internet
+  connection or proxy (Settings › Network)". For a local server (`localhost`, `127.0.0.1`,
+  `[::1]`) it asks whether the server is running instead.
+
 ## Where settings and keys live
 
 - **Settings:** `settings.json` in the app config dir —
@@ -95,6 +111,9 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 6. The key is in Windows Credential Manager under `translator-app`;
    `%APPDATA%\app.translator.desktop\settings.json` contains no key.
 7. Restart keeps the window size/position and the last engine.
+8. Behind a proxy set in Windows settings, Google Translate (free) works with Settings ›
+   Network › Proxy left empty. Entering the proxy there (e.g. `http://127.0.0.1:7890`)
+   also works; a wrong port gives "check your internet connection or proxy".
 
 Note: Ctrl+Alt+C is the same as AltGr+C on some keyboard layouts and may clash with
 typing there; Ctrl+Shift+C and the Copy formatted button still work.

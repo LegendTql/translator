@@ -13,6 +13,7 @@ const base: Settings = {
   claude_model: "claude-haiku-5-5",
   deepseek_model: "deepseek-chat",
   openai_profiles: [],
+  proxy_url: null,
 };
 
 describe("addRule", () => {
@@ -44,6 +45,7 @@ describe("rowsToSettings", () => {
     claude_model: " claude-x ",
     deepseek_model: " deepseek-reasoner ",
     openai_profiles: [{ id: "p1", name: " Local ", base_url: " http://x/v1 ", model: " m " }],
+    proxy_url: " http://127.0.0.1:7890 ",
   };
   it("overlays the edited fields and keeps the rest of the base", () => {
     const s = rowsToSettings(base, rows);
@@ -59,6 +61,11 @@ describe("rowsToSettings", () => {
     expect(s.claude_model).toBe("claude-x");
     expect(s.deepseek_model).toBe("deepseek-reasoner");
     expect(s.openai_profiles[0]).toEqual({ id: "p1", name: "Local", base_url: "http://x/v1", model: "m" });
+    expect(s.proxy_url).toBe("http://127.0.0.1:7890");
+  });
+  it("sends a blank proxy as null (use the system proxy)", () => {
+    expect(rowsToSettings(base, { ...rows, proxy_url: "   " }).proxy_url).toBeNull();
+    expect(rowsToSettings(base, { ...rows, proxy_url: null }).proxy_url).toBeNull();
   });
   it("does not mutate the base", () => {
     rowsToSettings(base, rows);
@@ -93,7 +100,7 @@ describe("defaultEngineChoices", () => {
 });
 
 describe("rowsToSettings extras", () => {
-  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", deepseek_model: "d", openai_profiles: [] };
+  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", deepseek_model: "d", openai_profiles: [], proxy_url: null };
   it("drops keys_set from the payload", () => {
     const s = rowsToSettings({ ...base, keys_set: { claude: true } }, rows);
     expect("keys_set" in s).toBe(false);
