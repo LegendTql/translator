@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initial, statusText, update, type Effect, type Event, type State } from "./state";
+import { initial, statusText, update, type Effect, type Event, type SourceChoice, type State } from "./state";
 
 const names = {
   lang: (c: string) => ({ en: "English", zh: "Chinese" })[c] ?? c,
@@ -15,11 +15,15 @@ function run(s: State, ...evs: Event[]): [State, Effect[]] {
 const types = (fx: Effect[]) => fx.map((f) => f.type);
 const base = () => initial(["claude", "google", "deepl"], "claude");
 const input = (text: string, replacedAll = false): Event => ({ type: "input", text, replacedAll });
+const EN: SourceChoice = { kind: "lang", lang: "en" };
+const ZH: SourceChoice = { kind: "lang", lang: "zh" };
+/** The resolve result for `text` with `source` (default: "hello", English). */
+const resolved = (target: string, text = "hello", source: SourceChoice = EN): Event => ({ type: "resolved", target, source, text });
 
 /** Drive to a state where a translation of "hello" (en -> zh-Hans) is in flight. */
 function inFlight(): State {
   return run(base(), input("hello"), { type: "debounceFired" },
-    { type: "detected", detection: det("en", ["en", "zh"]) }, { type: "resolved", target: "zh-Hans" })[0];
+    { type: "detected", detection: det("en", ["en", "zh"]) }, resolved("zh-Hans"))[0];
 }
 const finished = (s: State) => run(s, { type: "translation", seq: s.seq, update: { kind: "done" } })[0];
 
@@ -68,18 +72,18 @@ describe("state", () => {
   it("detected_sets_source_and_resolves", () => {
     const [s, fx] = run(base(), input("hello"), { type: "debounceFired" }, { type: "detected", detection: det("en", ["en", "zh"]) });
     expect(s.source).toEqual({ kind: "lang", lang: "en" });
-    expect(fx).toEqual([{ type: "resolve", source: { kind: "lang", lang: "en" } }]);
+    expect(fx).toEqual([{ type: "resolve", source: { kind: "lang", lang: "en" }, text: "hello" }]);
   });
 
   it("detected_null_top_means_auto", () => {
     const [s, fx] = run(base(), input("???"), { type: "detected", detection: det(null) });
     expect(s.source).toEqual({ kind: "auto" });
-    expect(fx).toEqual([{ type: "resolve", source: { kind: "auto" } }]);
+    expect(fx).toEqual([{ type: "resolve", source: { kind: "auto" }, text: "???" }]);
   });
 
   it("resolved_translates_with_incremented_seq", () => {
     const s0 = run(base(), input("hello"), { type: "detected", detection: det("en") })[0];
-    const [s, fx] = update(s0, { type: "resolved", target: "zh-Hans" });
+    const [s, fx] = update(s0, resolved("zh-Hans"));
     expect(s).toMatchObject({ seq: 1, busy: true, target: "zh-Hans", output: "" });
     expect(fx).toEqual([{ type: "translate", seq: 1, text: "hello", source: { kind: "lang", lang: "en" }, target: "zh-Hans", engine: "claude" }]);
   });
@@ -96,12 +100,13 @@ describe("state", () => {
   it("source_manual_skips_detect", () => {
     const s = run(base(), input("hello"), { type: "detected", detection: det("en", ["en", "zh"]) }, { type: "cycleSource" })[0];
     const [, fx] = update(s, { type: "debounceFired" });
-    expect(fx).toEqual([{ type: "resolve", source: { kind: "lang", lang: "zh" } }]);
+    expect(fx).toEqual([{ type: "resolve", source: { kind: "lang", lang: "zh" }, text: "hello" }]);
   });
 
   it("both_manual_goes_straight_to_translate", () => {
     const s = run(base(), input("hello"), { type: "detected", detection: det("en", ["en", "zh"]) },
-      { type: "cycleSource" }, { type: "pickTarget", target: "en-US" })[0];
+      { type: "cycleSource" }, { type: "pickTarget", target: "en-US" },
+      { type: "translation", seq: 1, update: { kind: "error", message: "x" } })[0];
     const [, fx] = update(s, { type: "translateNow" });
     expect(types(fx)).toEqual(["cancelDebounce", "translate"]);
   });
@@ -119,7 +124,7 @@ describe("state", () => {
     const [s, fx] = update(auto, { type: "cycleSource" });
     expect(s.source).toEqual({ kind: "lang", lang: "en" });
     expect(s.sourceManual).toBe(true);
-    expect(fx).toEqual([{ type: "resolve", source: { kind: "lang", lang: "en" } }]);
+    expect(fx).toEqual([{ type: "resolve", source: { kind: "lang", lang: "en" }, text: "hello" }]);
   });
 
   it("cycle_source_advances_and_wraps", () => {
@@ -183,7 +188,7 @@ describe("state", () => {
     const [s1] = run(s0, input("hello world"), { type: "translation", seq: s0.seq, update: { kind: "done" } });
     expect(s1.lastOk).toEqual({ text: "hello", source: "en", target: "zh-Hans", engine: "claude" });
     const [, fx] = run(s1, { type: "debounceFired" }, { type: "detected", detection: det("en", ["en", "zh"]) },
-      { type: "resolved", target: "zh-Hans" });
+      resolved("zh-Hans", "hello world"));
     expect(fx).toMatchObject([{ type: "translate", text: "hello world" }]);
   });
 
@@ -192,7 +197,7 @@ describe("state", () => {
     const [s1, fx1] = run(s0, { type: "cycleSource" }, { type: "translation", seq: s0.seq, update: { kind: "done" } });
     expect(fx1).toEqual([]);
     expect(s1.lastOk).toEqual({ text: "hello", source: "en", target: "zh-Hans", engine: "claude" });
-    const [, fx] = update(s1, { type: "resolved", target: "zh-Hans" });
+    const [, fx] = update(s1, resolved("zh-Hans", "hello", ZH));
     expect(fx).toMatchObject([{ type: "translate", source: { kind: "lang", lang: "zh" } }]);
   });
 
@@ -207,8 +212,31 @@ describe("state", () => {
     const s = finished(inFlight());
     const [n, fx] = update(s, { type: "translateNow" });
     expect(fx.some((f) => f.type === "translate")).toBe(false);
-    const [, fx2] = run(n, { type: "detected", detection: det("en") }, { type: "resolved", target: "zh-Hans" });
+    const [, fx2] = run(n, { type: "detected", detection: det("en") }, resolved("zh-Hans"));
     expect(fx2).toEqual([]);
+  });
+
+  it("stale_resolved_for_older_text_is_ignored", () => {
+    const s0 = run(base(), input("hello"), { type: "debounceFired" }, { type: "detected", detection: det("en") })[0];
+    const s1 = update(s0, input("hello world"))[0];
+    const [n, fx] = update(s1, resolved("zh-Hans", "hello"));
+    expect(n).toEqual(s1);
+    expect(fx).toEqual([]);
+  });
+
+  it("stale_resolved_for_older_source_is_ignored", () => {
+    const s0 = run(base(), input("hello"), { type: "detected", detection: det("en", ["en", "zh"]) }, { type: "cycleSource" })[0];
+    const [n, fx] = update(s0, resolved("zh-Hans", "hello", EN));
+    expect(n).toEqual(s0);
+    expect(fx).toEqual([]);
+    expect(types(update(s0, resolved("en-US", "hello", ZH))[1])).toEqual(["translate"]);
+  });
+
+  it("in_flight_request_not_resent", () => {
+    const s = inFlight();
+    const [n, fx] = run(s, { type: "translateNow" }, { type: "detected", detection: det("en", ["en", "zh"]) }, resolved("zh-Hans"));
+    expect(fx).toEqual([]);
+    expect(n).toMatchObject({ seq: s.seq, busy: true, inFlight: s.inFlight });
   });
 
   it("identical_after_error_is_resent", () => {
@@ -219,18 +247,26 @@ describe("state", () => {
     expect(types(fx)).toEqual(["translate"]);
   });
 
-  it("changed_engine_is_resent_after_ok", () => {
-    const [, fx] = update(finished(inFlight()), { type: "pickEngine", engine: "google" });
-    expect(types(fx)).toEqual(["saveLastEngine", "translate"]);
+  it("changed_engine_is_resent_after_debounce", () => {
+    const [s, fx] = update(finished(inFlight()), { type: "pickEngine", engine: "google" });
+    expect(s.engine).toBe("google");
+    expect(fx).toEqual([{ type: "saveLastEngine", engine: "google" }, { type: "scheduleDebounce" }]);
+    const [, fx2] = run(s, { type: "debounceFired" }, { type: "detected", detection: det("en") }, resolved("zh-Hans"));
+    expect(fx2).toMatchObject([{ type: "translate", engine: "google" }]);
   });
 
-  it("cycle_engine_wraps_saves_and_retranslates", () => {
+  it("pick_engine_on_blank_input_only_saves", () => {
+    const [s, fx] = update(base(), { type: "pickEngine", engine: "deepl" });
+    expect(s.engine).toBe("deepl");
+    expect(fx).toEqual([{ type: "saveLastEngine", engine: "deepl" }]);
+  });
+
+  it("cycle_engine_wraps_saves_and_debounces", () => {
     let s = finished(inFlight());
     let fx: Effect[];
     [s, fx] = update(s, { type: "cycleEngine" });
     expect(s.engine).toBe("google");
-    expect(fx[0]).toEqual({ type: "saveLastEngine", engine: "google" });
-    expect(fx[1]).toMatchObject({ type: "translate", engine: "google" });
+    expect(fx).toEqual([{ type: "saveLastEngine", engine: "google" }, { type: "scheduleDebounce" }]);
     s = update(s, { type: "cycleEngine" })[0];
     s = update(s, { type: "cycleEngine" })[0];
     expect(s.engine).toBe("claude");
@@ -256,22 +292,26 @@ describe("state", () => {
   });
 
   it("status_text", () => {
-    const detected = run(base(), input("hello"), { type: "detected", detection: det("en", ["en", "zh"]) }, { type: "resolved", target: "zh-Hans" })[0];
+    const detected = run(base(), input("hello"), { type: "detected", detection: det("en", ["en", "zh"]) }, resolved("zh-Hans"))[0];
     expect(statusText(detected, names)).toBe("Detected: English → Chinese (Simplified)");
-    const manual = run(detected, { type: "cycleSource" }, { type: "resolved", target: "en-US" })[0];
+    const manual = run(detected, { type: "cycleSource" }, resolved("en-US", "hello", ZH))[0];
     expect(statusText(manual, names)).toBe("Chinese (manual) → English (US)");
-    const unknown = run(base(), input("???"), { type: "detected", detection: det(null) }, { type: "resolved", target: "en-US" })[0];
+    const unknown = run(base(), input("???"), { type: "detected", detection: det(null) }, resolved("en-US", "???", { kind: "auto" }))[0];
     expect(statusText(unknown, names)).toBe("Language not recognized → English (US)");
     expect(statusText(base(), names)).toBe("");
   });
 
-  it("enginesChanged keeps the engine and its translation when still usable", () => {
-    const s = finished(inFlight());
+  it("enginesChanged keeps the engine and output but lets Ctrl+Enter re-run", () => {
+    const s = run(finished(inFlight()), { type: "translation", seq: 1, update: { kind: "chunk", text: "x" } })[0];
     const [n, fx] = update(s, { type: "enginesChanged", engines: ["claude", "deepl"], engine: "claude" });
     expect(n.engines).toEqual(["claude", "deepl"]);
     expect(n.engine).toBe("claude");
-    expect(n.lastOk).toEqual(s.lastOk);
+    expect(n.output).toBe(s.output);
+    // Model or base URL may have changed: the same request is no longer "already done".
+    expect(n.lastOk).toBeNull();
     expect(fx).toEqual([]);
+    const [, fx2] = run(n, { type: "translateNow" }, { type: "detected", detection: det("en") }, resolved("zh-Hans"));
+    expect(types(fx2)).toEqual(["translate"]);
   });
 
   it("enginesChanged switches to the new engine, saves it and retranslates", () => {

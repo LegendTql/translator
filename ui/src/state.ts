@@ -13,14 +13,14 @@ export interface State {
 }
 export type Event =
   | { type: "input"; text: string; replacedAll: boolean } | { type: "debounceFired" } | { type: "translateNow" }
-  | { type: "detected"; detection: { top: string | null; ranked: string[] } } | { type: "resolved"; target: string }
+  | { type: "detected"; detection: { top: string | null; ranked: string[] } } | { type: "resolved"; target: string; source: SourceChoice; text: string }
   | { type: "cycleSource" } | { type: "pickTarget"; target: string }
   | { type: "cycleEngine" } | { type: "pickEngine"; engine: string } | { type: "toggleView" }
   | { type: "translation"; seq: number; update: Update }
   | { type: "enginesChanged"; engines: string[]; engine: string };
 export type Effect =
   | { type: "scheduleDebounce" } | { type: "cancelDebounce" } | { type: "detect"; text: string }
-  | { type: "resolve"; source: SourceChoice }
+  | { type: "resolve"; source: SourceChoice; text: string }
   | { type: "translate"; seq: number; text: string; source: SourceChoice; target: string; engine: string }
   | { type: "cancel" } | { type: "saveLastEngine"; engine: string };
 
@@ -37,15 +37,16 @@ export function initial(engines: string[], engine: string): State {
 const isBlank = (t: string) => t.trim() === "";
 const sourceKey = (c: SourceChoice | null) => (c && c.kind === "lang" ? c.lang : "auto");
 
-// Starts a translation unless the request equals the last successful one.
+type Request = NonNullable<State["inFlight"]>;
+const sameRequest = (a: Request | null, b: Request) =>
+  a !== null && a.text === b.text && a.source === b.source && a.target === b.target && a.engine === b.engine;
+
+// Starts a translation unless the request equals the last successful one or the one in flight.
 function translate(s: State): [State, Effect[]] {
   if (isBlank(s.text) || s.target === null) return [s, []];
   const source = s.source ?? { kind: "auto" as const };
   const req = { text: s.text, source: sourceKey(source), target: s.target, engine: s.engine };
-  const l = s.lastOk;
-  if (l && l.text === req.text && l.source === req.source && l.target === req.target && l.engine === req.engine) {
-    return [s, []];
-  }
+  if (sameRequest(s.lastOk, req) || sameRequest(s.inFlight, req)) return [s, []];
   const seq = s.seq + 1;
   return [
     { ...s, seq, busy: true, output: "", truncated: false, notices: [], error: null, lastOk: null, inFlight: req },
@@ -56,7 +57,7 @@ function translate(s: State): [State, Effect[]] {
 // After the source is known: resolve the target unless it was picked manually.
 function afterSource(s: State): [State, Effect[]] {
   if (s.targetManual) return translate(s);
-  return [s, [{ type: "resolve", source: s.source ?? { kind: "auto" } }]];
+  return [s, [{ type: "resolve", source: s.source ?? { kind: "auto" }, text: s.text }]];
 }
 
 function startPipeline(s: State): [State, Effect[]] {
@@ -94,7 +95,8 @@ export function update(s: State, e: Event): [State, Effect[]] {
       return afterSource(n);
     }
     case "resolved": {
-      if (isBlank(s.text) || s.targetManual) return [s, []];
+      // A result for older text or another source is stale; the newer request resolves again.
+      if (isBlank(s.text) || s.targetManual || e.text !== s.text || sourceKey(e.source) !== sourceKey(s.source)) return [s, []];
       return translate({ ...s, target: e.target });
     }
     case "cycleSource": {
@@ -109,12 +111,13 @@ export function update(s: State, e: Event): [State, Effect[]] {
     case "cycleEngine": {
       if (s.engines.length === 0) return [s, []];
       const next = s.engines[(s.engines.indexOf(s.engine) + 1) % s.engines.length];
-      return switchEngine(s, next);
+      return pickEngine(s, next);
     }
     case "pickEngine":
-      return s.engines.includes(e.engine) ? switchEngine(s, e.engine) : [s, []];
+      return s.engines.includes(e.engine) ? pickEngine(s, e.engine) : [s, []];
     case "enginesChanged": {
-      const n = { ...s, engines: e.engines };
+      // Model or base URL may have changed, so the last result no longer blocks a re-run.
+      const n = { ...s, engines: e.engines, lastOk: null };
       if (e.engine === s.engine) return [n, []];
       if (e.engine === "") {
         return [{ ...n, engine: "", seq: s.seq + 1, busy: false, output: "", error: null, lastOk: null, inFlight: null }, [{ type: "cancel" }]];
@@ -138,6 +141,13 @@ export function update(s: State, e: Event): [State, Effect[]] {
       }
     }
   }
+}
+
+// Ctrl+E / dropdown: switch now, translate after the debounce so passing an engine costs nothing.
+function pickEngine(s: State, engine: string): [State, Effect[]] {
+  const fx: Effect[] = [{ type: "saveLastEngine", engine }];
+  if (!isBlank(s.text)) fx.push({ type: "scheduleDebounce" });
+  return [{ ...s, engine }, fx];
 }
 
 function switchEngine(s: State, engine: string): [State, Effect[]] {

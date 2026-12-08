@@ -53,7 +53,7 @@ function run(fx: Effect): void {
       }, fail);
       return;
     case "resolve":
-      api.resolve(fx.source).then((target) => dispatch({ type: "resolved", target }), fail);
+      api.resolve(fx.source).then((target) => dispatch({ type: "resolved", target, source: fx.source, text: fx.text }), fail);
       return;
     case "translate": {
       const error = (message: string) => dispatch({ type: "translation", seq: fx.seq, update: { kind: "error", message } });
@@ -189,13 +189,16 @@ function wire(): void {
   el.viewMarkdown.addEventListener("click", () => state.view !== "markdown" && dispatch({ type: "toggleView" }));
   el.copy.addEventListener("click", () => void copy(el.copy, false));
   el.copyFormatted.addEventListener("click", () => void copy(el.copyFormatted, true));
-  el.output.addEventListener("click", (e) => {
+  // Middle-click (auxclick) too: otherwise the webview would open the link itself.
+  const openLink = (e: MouseEvent) => {
     const a = (e.target as Element).closest("a[data-external]");
     if (!a) return;
     e.preventDefault();
     const href = a.getAttribute("href");
     if (href) api.openExternal(href).catch((err) => console.error("open link failed:", err));
-  });
+  };
+  el.output.addEventListener("click", openLink);
+  el.output.addEventListener("auxclick", openLink);
   window.addEventListener("keydown", onKey);
 }
 
@@ -233,6 +236,11 @@ async function start(): Promise<void> {
   el.target.append(...langs.targets.map((t) => option(t.tag, t.name)));
   fillEngines(engines);
   state = initial(engines.filter(usable).map((e) => e.id), initialEngine(settingsDto, engines));
+  // Text pasted while the calls above were in flight went into the state just replaced.
+  if (el.input.value.trim() !== "") {
+    dispatch({ type: "input", text: el.input.value, replacedAll: true });
+    dispatch({ type: "translateNow" });
+  }
   render();
   el.input.focus();
 }
