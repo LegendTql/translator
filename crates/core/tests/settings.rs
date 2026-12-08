@@ -227,7 +227,7 @@ fn old_settings_without_new_fields_load() {
     let mut v = serde_json::to_value(Settings::default()).unwrap();
     let obj = v.as_object_mut().unwrap();
     // Later tasks add their fields here.
-    let new_fields: &[&str] = &["proxy_url"];
+    let new_fields: &[&str] = &["proxy_url", "auto_copy"];
     for field in new_fields {
         assert!(obj.remove(*field).is_some(), "{field} is not serialized");
     }
@@ -236,6 +236,7 @@ fn old_settings_without_new_fields_load() {
     let s = load(&p);
     assert_eq!(s.debounce_ms, 900);
     assert_eq!(s.proxy_url, None);
+    assert!(s.auto_copy);
     assert!(!dir.path().join("settings.json.bad").exists());
 }
 

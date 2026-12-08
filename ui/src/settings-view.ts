@@ -5,7 +5,7 @@ import type { OpenAiProfile, Rule, Settings } from "./api";
 /** The editable part of Settings; everything else (version, last_engine) comes from the base. */
 export type SettingsRows = Pick<
   Settings,
-  "rules" | "fallback_target" | "fallback_target_alt" | "default_engine" | "debounce_ms" | "claude_model" | "deepseek_model" | "openai_profiles" | "proxy_url"
+  "rules" | "fallback_target" | "fallback_target_alt" | "default_engine" | "debounce_ms" | "claude_model" | "deepseek_model" | "openai_profiles" | "proxy_url" | "auto_copy"
 >;
 
 /** Appends a rule for the first source without one, targeting `fallback`; unchanged if all have one. */
@@ -128,6 +128,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       deepseek_model: dto.deepseek_model,
       openai_profiles: dto.openai_profiles.map((p) => ({ ...p })),
       proxy_url: dto.proxy_url ?? null,
+      auto_copy: dto.auto_copy,
     };
     const hasKey = (id: string) => dto.keys_set[id] === true;
     const keys = { claude: keyRow("claude", hasKey("claude")), deepseek: keyRow("deepseek", hasKey("deepseek")), google: keyRow("google", hasKey("google")), deepl: keyRow("deepl", hasKey("deepl")) };
@@ -236,6 +237,9 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     const debounce = h("input", { type: "number", min: "200", max: "5000", step: "100", value: String(rows.debounce_ms) });
     debounce.addEventListener("input", () => (rows.debounce_ms = Number(debounce.value)));
 
+    const autoCopy = h("input", { type: "checkbox", checked: rows.auto_copy });
+    autoCopy.addEventListener("change", () => (rows.auto_copy = autoCopy.checked));
+
     function drawDefault(): void {
       const { options, value } = defaultEngineChoices(engines, rows.openai_profiles, rows.default_engine);
       defaultSelect.replaceChildren(...options.map(([v, t]) => Object.assign(document.createElement("option"), { value: v, textContent: t })));
@@ -280,6 +284,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       group("Behavior",
         field("Debounce (ms)", debounce),
         field("Default engine", defaultSelect),
+        field("Copy result automatically", autoCopy),
       ),
       error,
       h("div", { className: "actions" }, cancelBtn, saveBtn),

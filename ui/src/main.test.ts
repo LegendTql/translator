@@ -17,6 +17,7 @@ const settingsDto = {
   deepseek_model: "deepseek-chat",
   openai_profiles: [],
   proxy_url: null,
+  auto_copy: true,
   keys_set: { claude: true },
 };
 
@@ -37,6 +38,19 @@ vi.mock("./api", () => ({
   cancel: vi.fn(async () => undefined),
   setLastEngine: vi.fn(async () => undefined),
   openExternal: vi.fn(async () => undefined),
+  copyMarkdown: vi.fn(async () => undefined),
+  copyFormatted: vi.fn(async () => undefined),
+}));
+
+// The window's focus callback, as main.ts registered it.
+let windowFocus: (e: { payload: boolean }) => void = () => {};
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    onFocusChanged: vi.fn(async (cb: typeof windowFocus) => {
+      windowFocus = cb;
+      return () => {};
+    }),
+  }),
 }));
 
 import * as api from "./api";
@@ -140,7 +154,7 @@ describe("main", () => {
     expect(byId("status").textContent).toBe("EN → 中文");
     expect(byId("status-hint").hidden).toBe(false);
     vi.mocked(api.resolve).mockResolvedValueOnce("en-US");
-    key("l");
+    key("d");
     await flush();
     expect(byId("status").textContent).toBe("中文 → EN · manual");
     expect(byId("status").title).toBe("Chinese (manual) → English (US)");
@@ -238,5 +252,65 @@ describe("main", () => {
     splitter.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     expect(splitter.getAttribute("aria-valuenow")).toBe("45");
     expect(localStorage.getItem("translator.split")).toBe("45");
+  });
+  it("hints name Ctrl+L clear and Ctrl+D switch", () => {
+    expect(document.querySelector(".shortcuts")!.textContent).toBe("Ctrl+Enter translate · Ctrl+L clear · Ctrl+D switch direction · Ctrl+, settings");
+  });
+
+  it("the badge hint says Ctrl+D to switch", async () => {
+    vi.mocked(api.detect).mockResolvedValueOnce({ top: "en", ranked: ["en", "zh"] });
+    await typeAndTranslate("Hello again");
+    expect(byId("status-hint").textContent).toContain("Ctrl+D to switch");
+    expect(byId("status-hint").textContent).not.toContain("Ctrl+L");
+  });
+
+  it("ctrl_l_clears_the_input_and_focuses_it", async () => {
+    await typeAndTranslate("Something to clear");
+    const input = byId<HTMLTextAreaElement>("input");
+    byId("copy").focus();
+    key("l");
+    expect(input.value).toBe("");
+    expect(document.activeElement).toBe(input);
+    expect(byId("status").hidden).toBe(true);
+    expect(api.cancel).toHaveBeenCalled();
+  });
+
+  it("auto copy runs the Ctrl+Shift+C path on done and flashes Copied", async () => {
+    vi.mocked(api.copyMarkdown).mockClear();
+    await typeAndTranslate("Copy me please");
+    const seq = vi.mocked(api.translate).mock.lastCall![0];
+    emitUpdate(seq, { kind: "chunk", text: "**hola**" });
+    emitUpdate(seq, { kind: "done" });
+    await flush();
+    expect(api.copyMarkdown).toHaveBeenCalledTimes(1);
+    expect(api.copyMarkdown).toHaveBeenCalledWith("**hola**");
+    expect(byId("copy").textContent).toBe("Copied");
+  });
+
+  it("focus_event_focuses_input_unless_settings_open", async () => {
+    const input = byId<HTMLTextAreaElement>("input");
+    input.value = "keep this";
+    input.setSelectionRange(2, 4);
+    byId("copy").focus();
+    windowFocus({ payload: false });
+    expect(document.activeElement).not.toBe(input);
+    windowFocus({ payload: true });
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([2, 4]);
+    // The DOM focus event is the fallback.
+    byId("copy").focus();
+    window.dispatchEvent(new Event("focus"));
+    expect(document.activeElement).toBe(input);
+    // While the settings sheet is open, focus stays where it is.
+    key(",");
+    await flush();
+    const field = document.querySelector<HTMLElement>(".overlay input")!;
+    expect(field).not.toBeNull();
+    field.focus();
+    window.dispatchEvent(new Event("focus"));
+    windowFocus({ payload: true });
+    expect(document.activeElement).toBe(field);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await flush();
   });
 });

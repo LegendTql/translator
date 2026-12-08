@@ -8,6 +8,7 @@ export interface State {
   engine: string; engines: string[];
   output: string; truncated: boolean; notices: string[]; error: string | null; busy: boolean;
   view: "rendered" | "markdown";
+  autoCopy: boolean;
   lastOk: { text: string; source: string; target: string; engine: string } | null;
   inFlight: { text: string; source: string; target: string; engine: string } | null;
 }
@@ -17,20 +18,22 @@ export type Event =
   | { type: "cycleSource" } | { type: "pickTarget"; target: string }
   | { type: "cycleEngine" } | { type: "pickEngine"; engine: string } | { type: "toggleView" }
   | { type: "translation"; seq: number; update: Update }
-  | { type: "enginesChanged"; engines: string[]; engine: string };
+  | { type: "enginesChanged"; engines: string[]; engine: string }
+  | { type: "clearInput" } | { type: "settingsChanged"; autoCopy: boolean };
 export type Effect =
   | { type: "scheduleDebounce" } | { type: "cancelDebounce" } | { type: "detect"; text: string }
   | { type: "resolve"; source: SourceChoice; text: string }
   | { type: "translate"; seq: number; text: string; source: SourceChoice; target: string; engine: string }
-  | { type: "cancel" } | { type: "saveLastEngine"; engine: string };
+  | { type: "cancel" } | { type: "saveLastEngine"; engine: string }
+  | { type: "focusInput" } | { type: "copy"; markdown: string };
 
-export function initial(engines: string[], engine: string): State {
+export function initial(engines: string[], engine: string, autoCopy = false): State {
   return {
     text: "", seq: 0, detection: null,
     source: null, sourceManual: false, target: null, targetManual: false,
     engine, engines,
     output: "", truncated: false, notices: [], error: null, busy: false,
-    view: "rendered", lastOk: null, inFlight: null,
+    view: "rendered", autoCopy, lastOk: null, inFlight: null,
   };
 }
 
@@ -66,22 +69,31 @@ function startPipeline(s: State): [State, Effect[]] {
   return [s, [{ type: "detect", text: s.text }]];
 }
 
+// Blank input or Ctrl+L: back to the empty state; bumping seq makes late updates stale.
+function clear(s: State, text: string): [State, Effect[]] {
+  return [
+    {
+      ...s, text, seq: s.seq + 1, detection: null, source: null, target: null,
+      sourceManual: false, targetManual: false,
+      output: "", truncated: false, notices: [], error: null, busy: false, lastOk: null, inFlight: null,
+    },
+    [{ type: "cancel" }, { type: "cancelDebounce" }],
+  ];
+}
+
 export function update(s: State, e: Event): [State, Effect[]] {
   switch (e.type) {
     case "input": {
-      if (isBlank(e.text)) {
-        return [
-          {
-            ...s, text: e.text, seq: s.seq + 1, detection: null, source: null, target: null,
-            sourceManual: false, targetManual: false,
-            output: "", truncated: false, notices: [], error: null, busy: false, lastOk: null, inFlight: null,
-          },
-          [{ type: "cancel" }, { type: "cancelDebounce" }],
-        ];
-      }
+      if (isBlank(e.text)) return clear(s, e.text);
       const reset = e.replacedAll ? { sourceManual: false, targetManual: false } : {};
       return [{ ...s, ...reset, text: e.text }, [{ type: "scheduleDebounce" }]];
     }
+    case "clearInput": {
+      const [n, fx] = clear(s, "");
+      return [n, [...fx, { type: "focusInput" }]];
+    }
+    case "settingsChanged":
+      return [{ ...s, autoCopy: e.autoCopy }, []];
     case "debounceFired":
       return startPipeline(s);
     case "translateNow": {
@@ -133,10 +145,10 @@ export function update(s: State, e: Event): [State, Effect[]] {
         case "chunk": return [{ ...s, output: s.output + u.text }, []];
         case "truncated": return [{ ...s, truncated: true }, []];
         case "notice": return [{ ...s, notices: [...s.notices, u.text] }, []];
-        case "done":
-          return [{
-            ...s, busy: false, lastOk: s.inFlight, inFlight: null,
-          }, []];
+        case "done": {
+          const n = { ...s, busy: false, lastOk: s.inFlight, inFlight: null };
+          return [n, s.autoCopy && s.output !== "" ? [{ type: "copy", markdown: s.output }] : []];
+        }
         case "error": return [{ ...s, busy: false, error: u.message, lastOk: null, inFlight: null }, []];
       }
     }

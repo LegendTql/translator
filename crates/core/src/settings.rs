@@ -38,6 +38,9 @@ pub struct Settings {
     /// system proxy. `None` or blank uses the system proxy.
     #[serde(default)]
     pub proxy_url: Option<String>,
+    /// Copy the Markdown result to the clipboard when a translation finishes.
+    #[serde(default = "default_auto_copy")]
+    pub auto_copy: bool,
 }
 
 impl std::fmt::Debug for Settings {
@@ -55,6 +58,7 @@ impl std::fmt::Debug for Settings {
             deepseek_model,
             openai_profiles,
             proxy_url,
+            auto_copy,
         } = self;
         f.debug_struct("Settings")
             .field("version", version)
@@ -68,6 +72,7 @@ impl std::fmt::Debug for Settings {
             .field("deepseek_model", deepseek_model)
             .field("openai_profiles", openai_profiles)
             .field("proxy_url", &proxy_url.as_deref().map(redact_proxy))
+            .field("auto_copy", auto_copy)
             .finish()
     }
 }
@@ -94,6 +99,10 @@ pub enum SettingsError {
 
 const CURRENT_VERSION: u32 = 1;
 
+fn default_auto_copy() -> bool {
+    true
+}
+
 fn default_deepseek_model() -> String {
     "deepseek-chat".into()
 }
@@ -119,6 +128,7 @@ impl Default for Settings {
             deepseek_model: default_deepseek_model(),
             openai_profiles: Vec::new(),
             proxy_url: None,
+            auto_copy: default_auto_copy(),
         }
     }
 }

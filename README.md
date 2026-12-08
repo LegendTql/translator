@@ -105,7 +105,7 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 2. Paste an English code-agent Markdown answer. It becomes Chinese, rendered with
    headings, lists and tables; code blocks are identical; zero clicks. Repeat with a keyed
    engine after adding its key in Settings.
-3. Chinese text translates to English; Ctrl+L flips the direction.
+3. Chinese text translates to English; Ctrl+D flips the direction; Ctrl+L clears the input.
 4. Ctrl+Shift+C: pasting into a code agent gives Markdown. Ctrl+Alt+C: pasting into
    Word or email keeps the formatting.
 5. Ctrl+M shows the raw Markdown; links open in the default browser.
@@ -115,6 +115,10 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 8. Behind a proxy set in Windows settings, Google Translate (free) works with Settings ›
    Network › Proxy left empty. Entering the proxy there (e.g. `http://127.0.0.1:7890`)
    also works; a wrong port gives "check your internet connection or proxy".
+9. Switching back to the app (Alt+Tab or a click on the title bar) puts the cursor in the
+   input without moving the selection. Ctrl+L empties it.
+10. A finished translation is on the clipboard and the Copy button shows "Copied"; turn
+    this off in Settings › Behavior › Copy result automatically.
 
 Note: Ctrl+Alt+C is the same as AltGr+C on some keyboard layouts and may clash with
 typing there; Ctrl+Shift+C and the Copy formatted button still work.

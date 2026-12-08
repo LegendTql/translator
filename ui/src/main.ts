@@ -4,6 +4,7 @@ import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "@fontsource/jetbrains-mono/400.css";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as api from "./api";
 import { copyPayloads, renderMarkdown } from "./render";
 import { isSettingsOpen, openSettings } from "./settings-view";
@@ -75,6 +76,13 @@ function run(fx: Effect): void {
     case "saveLastEngine":
       api.setLastEngine(fx.engine).catch(fail);
       return;
+    case "focusInput":
+      el.input.value = "";
+      el.input.focus();
+      return;
+    case "copy":
+      void copyOutput(el.copy, false, fx.markdown);
+      return;
   }
 }
 
@@ -96,12 +104,12 @@ function badgeText(): string {
   return `${from ? short(from) : "?"} → ${target}${manual ? " · manual" : ""}`;
 }
 
-/** The muted line next to the badge: how the source was found and the Ctrl+L hint. Hidden when narrow. */
+/** The muted line next to the badge: how the source was found and the Ctrl+D hint. Hidden when narrow. */
 function hintText(status: string): string {
   if (status === "") return "";
   const parts: string[] = [];
   if (!state.sourceManual) parts.push(state.detection?.top ? "auto-detected" : "not recognized");
-  if ((state.detection?.ranked.length ?? 0) >= 2) parts.push("Ctrl+L to switch");
+  if ((state.detection?.ranked.length ?? 0) >= 2) parts.push("Ctrl+D to switch");
   return parts.join(" · ");
 }
 
@@ -227,7 +235,12 @@ function wireSplitter(): void {
 
 async function copy(button: HTMLButtonElement, formatted: boolean): Promise<void> {
   if (state.output === "" || !state.engine) return;
-  const { markdown, html } = copyPayloads(state.output);
+  await copyOutput(button, formatted, state.output);
+}
+
+// Shared by the shortcuts, the buttons and auto-copy.
+async function copyOutput(button: HTMLButtonElement, formatted: boolean, output: string): Promise<void> {
+  const { markdown, html } = copyPayloads(output);
   try {
     await (formatted ? api.copyFormatted(html, markdown) : api.copyMarkdown(markdown));
     flashCopied(button);
@@ -262,7 +275,8 @@ function onKey(e: KeyboardEvent): void {
   else if (e.shiftKey && !e.altKey && isC) act(() => void copy(el.copy, false));
   else if (e.altKey && !e.shiftKey && isC) act(() => void copy(el.copyFormatted, true));
   else if (e.shiftKey || e.altKey) return;
-  else if (k === "l") act(() => dispatch({ type: "cycleSource" }));
+  else if (k === "l") act(() => dispatch({ type: "clearInput" }));
+  else if (k === "d") act(() => dispatch({ type: "cycleSource" }));
   else if (k === "m") act(() => dispatch({ type: "toggleView" }));
   else if (k === "e") act(() => dispatch({ type: "cycleEngine" }));
   else if (k === ",") act(() => void settings());
@@ -299,6 +313,14 @@ function wire(): void {
   el.output.addEventListener("click", openLink);
   el.output.addEventListener("auxclick", openLink);
   window.addEventListener("keydown", onKey);
+  // The cursor goes to the input whenever the window is activated; the selection is kept.
+  const focusInput = () => {
+    if (!isSettingsOpen()) el.input.focus();
+  };
+  window.addEventListener("focus", focusInput);
+  getCurrentWindow()
+    .onFocusChanged(({ payload }) => payload && focusInput())
+    .catch((err) => console.error("focus listener failed:", err));
 }
 
 const usable = (e: api.EngineInfo) => e.hasKey || !e.needsKey;
@@ -321,6 +343,7 @@ function fillEngines(engines: api.EngineInfo[]): void {
 async function refreshEngines(): Promise<void> {
   const [settingsDto, engines] = await Promise.all([api.getSettings(), api.listEngines()]);
   debounceMs = settingsDto.debounce_ms;
+  dispatch({ type: "settingsChanged", autoCopy: settingsDto.auto_copy });
   fillEngines(engines);
   const ok = engines.filter(usable).map((e) => e.id);
   dispatch({ type: "enginesChanged", engines: ok, engine: ok.includes(state.engine) ? state.engine : (ok[0] ?? "") });
@@ -334,7 +357,7 @@ async function start(): Promise<void> {
   debounceMs = settingsDto.debounce_ms;
   el.target.append(...langs.targets.map((t) => option(t.tag, t.name)));
   fillEngines(engines);
-  state = initial(engines.filter(usable).map((e) => e.id), initialEngine(settingsDto, engines));
+  state = initial(engines.filter(usable).map((e) => e.id), initialEngine(settingsDto, engines), settingsDto.auto_copy);
   // Text pasted while the calls above were in flight went into the state just replaced.
   if (el.input.value.trim() !== "") {
     dispatch({ type: "input", text: el.input.value, replacedAll: true });

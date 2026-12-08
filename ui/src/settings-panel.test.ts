@@ -13,6 +13,7 @@ const dto = {
   deepseek_model: "deepseek-chat",
   openai_profiles: [],
   proxy_url: null as string | null,
+  auto_copy: true,
   keys_set: { claude: false, google: false, deepseek: false, deepl: false },
 };
 

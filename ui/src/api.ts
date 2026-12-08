@@ -20,6 +20,8 @@ export interface Settings {
   openai_profiles: OpenAiProfile[];
   /** Manual proxy for all engines; `null` uses the system proxy. */
   proxy_url: string | null;
+  /** Copy the Markdown result when a translation finishes. */
+  auto_copy: boolean;
 }
 export interface SettingsDto extends Settings { keys_set: Record<string, boolean> }
 export interface Languages {

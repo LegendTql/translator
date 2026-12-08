@@ -27,6 +27,11 @@ function inFlight(): State {
 }
 const finished = (s: State) => run(s, { type: "translation", seq: s.seq, update: { kind: "done" } })[0];
 
+/** A state with a translation of "hello" in flight and the auto-copy setting as given. */
+function initialAuto(autoCopy: boolean): State {
+  return { ...inFlight(), autoCopy };
+}
+
 describe("state", () => {
   it("initial state", () => {
     const s = base();
@@ -325,5 +330,60 @@ describe("state", () => {
     const [n, fx] = update(inFlight(), { type: "enginesChanged", engines: [], engine: "" });
     expect(n).toMatchObject({ engine: "", engines: [], busy: false });
     expect(types(fx)).toEqual(["cancel"]);
+  });
+  // ---- Ctrl+L / Ctrl+D / auto-copy ----
+  const chunk = (s: State, text: string): Event => ({ type: "translation", seq: s.seq, update: { kind: "chunk", text } });
+  const done = (s: State): Event => ({ type: "translation", seq: s.seq, update: { kind: "done" } });
+
+  it("ctrl_l_clears_and_focuses", () => {
+    let s = inFlight();
+    s = run(s, chunk(s, "x"), { type: "translation", seq: s.seq, update: { kind: "notice", text: "n" } }, { type: "cycleSource" }, { type: "pickTarget", target: "en-US" })[0];
+    const [n, fx] = update(s, { type: "clearInput" });
+    expect(n).toMatchObject({
+      text: "", output: "", notices: [], error: null, busy: false, truncated: false, detection: null, source: null, target: null,
+      sourceManual: false, targetManual: false, lastOk: null, inFlight: null, seq: s.seq + 1,
+    });
+    expect(types(fx)).toEqual(["cancel", "cancelDebounce", "focusInput"]);
+  });
+
+  it("ctrl_l_while_streaming_cancels_and_ignores_late_chunks", () => {
+    let s = inFlight();
+    const old = s.seq;
+    s = run(s, chunk(s, "par"), { type: "clearInput" })[0];
+    const [n, fx] = update(s, { type: "translation", seq: old, update: { kind: "chunk", text: "late" } });
+    expect(n.output).toBe("");
+    expect(fx).toEqual([]);
+    expect(update(s, { type: "translation", seq: old, update: { kind: "done" } })).toEqual([s, []]);
+  });
+
+  it("ctrl_d_switches_source", () => {
+    const s = run(base(), input("hello"), { type: "detected", detection: det("en", ["en", "zh"]) })[0];
+    const [n] = update(s, { type: "cycleSource" });
+    expect(n).toMatchObject({ source: ZH, sourceManual: true });
+  });
+
+  it("auto_copy_on_done_only_for_current_seq_and_nonempty", () => {
+    const s0 = initialAuto(true);
+    const old = s0.seq;
+    let s = run(s0, chunk(s0, "hola"))[0];
+    // A stale done does nothing.
+    expect(update(s, { type: "translation", seq: old - 1, update: { kind: "done" } })[1]).toEqual([]);
+    expect(update(s, done(s))[1]).toEqual([{ type: "copy", markdown: "hola" }]);
+    // Empty output: nothing to copy.
+    expect(update(s0, done(s0))[1]).toEqual([]);
+  });
+
+  it("no_auto_copy_on_error", () => {
+    const s0 = initialAuto(true);
+    const s = run(s0, chunk(s0, "partial"))[0];
+    expect(update(s, { type: "translation", seq: s.seq, update: { kind: "error", message: "x" } })[1]).toEqual([]);
+  });
+
+  it("auto_copy_off_respected", () => {
+    const s0 = initialAuto(false);
+    const s = run(s0, chunk(s0, "hola"))[0];
+    expect(update(s, done(s))[1]).toEqual([]);
+    const on = run(s, { type: "settingsChanged", autoCopy: true })[0];
+    expect(update(on, done(on))[1]).toEqual([{ type: "copy", markdown: "hola" }]);
   });
 });
