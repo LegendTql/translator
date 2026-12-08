@@ -1,9 +1,11 @@
+use std::sync::Mutex;
+
 use futures::StreamExt;
 use serde_json::{json, Value};
 use translator_core::engine::deepl::endpoint;
 use translator_core::{
-    http_client, Chunk, DeeplEngine, EngineError, GoogleEngine, MtTranslator, SourceChoice,
-    SourceLang, TargetLang, TranslateRequest, Translator,
+    http_client, Chunk, DeeplEngine, EngineError, GoogleEngine, MtTranslator, SegmentTranslator,
+    SourceChoice, SourceLang, TargetLang, TranslateRequest, Translator,
 };
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -199,6 +201,111 @@ async fn mt_segment_count_mismatch_is_error() {
         .err()
         .unwrap();
     assert_eq!(err, EngineError::Api("Google".into(), "unexpected response".into()));
+}
+
+/// 120 paragraphs `P0`..`P119`; the echo responders below turn each `P` into `T`.
+fn many_paragraphs() -> String {
+    (0..120).map(|i| format!("P{i}\n\n")).collect()
+}
+
+fn echo(items: &Value, field: &str) -> Vec<Value> {
+    items
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| json!({ field: s.as_str().unwrap().replace('P', "T") }))
+        .collect()
+}
+
+async fn batch_sizes(server: &MockServer, field: &str) -> Vec<usize> {
+    let reqs = server.received_requests().await.unwrap();
+    reqs.iter()
+        .map(|r| serde_json::from_slice::<Value>(&r.body).unwrap()[field].as_array().unwrap().len())
+        .collect()
+}
+
+#[tokio::test]
+async fn deepl_splits_into_batches_of_50_in_order() {
+    let server = MockServer::start().await;
+    let responder = |r: &wiremock::Request| {
+        let b: Value = serde_json::from_slice(&r.body).unwrap();
+        ResponseTemplate::new(200).set_body_json(json!({ "translations": echo(&b["text"], "text") }))
+    };
+    Mock::given(method("POST")).respond_with(responder).mount(&server).await;
+    let md = many_paragraphs();
+    let out = run(&deepl(&server.uri(), Some("k")), req(&md, en(), "zh-Hans")).await.unwrap();
+    assert_eq!(text(&out), md.replace('P', "T"));
+    assert_eq!(batch_sizes(&server, "text").await, vec![50, 50, 20]);
+}
+
+#[tokio::test]
+async fn google_sends_120_segments_in_one_request() {
+    let server = MockServer::start().await;
+    let responder = |r: &wiremock::Request| {
+        let b: Value = serde_json::from_slice(&r.body).unwrap();
+        let tr = echo(&b["q"], "translatedText");
+        ResponseTemplate::new(200).set_body_json(json!({ "data": { "translations": tr } }))
+    };
+    Mock::given(method("POST")).respond_with(responder).mount(&server).await;
+    let md = many_paragraphs();
+    let out = run(&google(&server.uri(), Some("k")), req(&md, en(), "zh-Hans")).await.unwrap();
+    assert_eq!(text(&out), md.replace('P', "T"));
+    assert_eq!(batch_sizes(&server, "q").await, vec![120]);
+}
+
+#[tokio::test]
+async fn mt_count_mismatch_in_a_later_batch_is_error() {
+    let server = MockServer::start().await;
+    // Always 50 items: right for the first two batches, wrong for the last (20).
+    Mock::given(method("POST")).respond_with(deepl_reply(&["x"; 50])).mount(&server).await;
+    let err = run(&deepl(&server.uri(), Some("k")), req(&many_paragraphs(), en(), "zh-Hans"))
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(err, EngineError::Api("DeepL".into(), "unexpected response".into()));
+    assert_eq!(server.received_requests().await.unwrap().len(), 3);
+}
+
+/// Records the size of every batch; uppercases the segments.
+struct Recorder {
+    max_bytes: usize,
+    batches: Mutex<Vec<Vec<String>>>,
+}
+
+#[async_trait::async_trait]
+impl SegmentTranslator for Recorder {
+    fn display_name(&self) -> String {
+        "Rec".into()
+    }
+    fn max_segments(&self) -> usize {
+        100
+    }
+    fn max_batch_bytes(&self) -> usize {
+        self.max_bytes
+    }
+    async fn translate_html(
+        &self,
+        segments: Vec<String>,
+        _: SourceChoice,
+        _: TargetLang,
+    ) -> Result<Vec<String>, EngineError> {
+        self.batches.lock().unwrap().push(segments.clone());
+        Ok(segments.iter().map(|s| s.to_uppercase()).collect())
+    }
+}
+
+#[tokio::test]
+async fn mt_splits_batches_by_bytes() {
+    let rec = MtTranslator(Recorder { max_bytes: 10, batches: Mutex::new(vec![]) });
+    // Segments of 4, 4, 4, 12 (alone, over the cap) and 4 bytes.
+    let md = "aaaa\n\nbbbb\n\ncccc\n\ndddddddddddd\n\neeee\n";
+    let out = run(&rec, req(md, en(), "zh-Hans")).await.unwrap();
+    assert_eq!(text(&out), md.to_uppercase());
+    let batches = rec.0.batches.lock().unwrap().clone();
+    assert_eq!(
+        batches,
+        vec![vec!["aaaa", "bbbb"], vec!["cccc"], vec!["dddddddddddd"], vec!["eeee"]]
+    );
 }
 
 const SAMPLE: &str = "# Fix `parse_args()` crash\n\n- Fixed in **cli.rs**, see [docs](https://x.y/a).\n\n```rust\nfn main() {}\n```\n";

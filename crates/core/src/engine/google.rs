@@ -21,6 +21,11 @@ impl SegmentTranslator for GoogleEngine {
         NAME.to_string()
     }
 
+    /// Google v2 takes at most 128 `q` entries per request.
+    fn max_segments(&self) -> usize {
+        128
+    }
+
     async fn translate_html(
         &self,
         segments: Vec<String>,

@@ -111,6 +111,12 @@ pub trait Translator: Send + Sync {
 #[async_trait]
 pub trait SegmentTranslator: Send + Sync {
     fn display_name(&self) -> String;
+    /// Most segments the service accepts in one request.
+    fn max_segments(&self) -> usize;
+    /// Most bytes of segment HTML sent in one request (a lone larger segment goes alone).
+    fn max_batch_bytes(&self) -> usize {
+        100_000
+    }
     async fn translate_html(
         &self,
         segments: Vec<String>,

@@ -31,6 +31,11 @@ impl SegmentTranslator for DeeplEngine {
         NAME.to_string()
     }
 
+    /// DeepL takes at most 50 `text` entries per request.
+    fn max_segments(&self) -> usize {
+        50
+    }
+
     async fn translate_html(
         &self,
         segments: Vec<String>,

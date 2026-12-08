@@ -25,9 +25,14 @@ impl<S: SegmentTranslator> Translator for MtTranslator<S> {
             req.text
         } else {
             let htmls = segments.iter().map(|s| s.html.clone()).collect::<Vec<_>>();
-            let translated = self.0.translate_html(htmls, req.source, req.target).await?;
-            if translated.len() != segments.len() {
-                return Err(EngineError::Api(self.0.display_name(), "unexpected response".into()));
+            let mut translated = Vec::with_capacity(htmls.len());
+            for batch in batches(htmls, self.0.max_segments(), self.0.max_batch_bytes()) {
+                let n = batch.len();
+                let out = self.0.translate_html(batch, req.source, req.target).await?;
+                if out.len() != n {
+                    return Err(EngineError::Api(self.0.display_name(), "unexpected response".into()));
+                }
+                translated.extend(out);
             }
             let md: Vec<String> = segments
                 .iter()
@@ -38,6 +43,26 @@ impl<S: SegmentTranslator> Translator for MtTranslator<S> {
         };
         Ok(Box::pin(stream::iter([Ok(Chunk::Text { text: out })])))
     }
+}
+
+/// Splits segments, in order, into requests of at most `max_segments` entries and
+/// `max_bytes` bytes; a single segment over `max_bytes` goes alone.
+fn batches(htmls: Vec<String>, max_segments: usize, max_bytes: usize) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = vec![];
+    let mut bytes = 0;
+    for h in htmls {
+        match out.last_mut() {
+            Some(b) if b.len() < max_segments && bytes + h.len() <= max_bytes => {
+                bytes += h.len();
+                b.push(h);
+            }
+            _ => {
+                bytes = h.len();
+                out.push(vec![h]);
+            }
+        }
+    }
+    out
 }
 
 /// Reads `items[*][field]` strings in order; any other shape is an "unexpected response".
