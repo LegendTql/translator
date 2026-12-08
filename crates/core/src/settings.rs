@@ -3,6 +3,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::engine::redact_proxy;
 use crate::lang::{SourceLang, TargetLang};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -19,7 +20,8 @@ pub struct OpenAiProfile {
     pub model: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// `Debug` is written by hand so the proxy password never reaches a log.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub version: u32,
     pub rules: Vec<Rule>,
@@ -36,6 +38,38 @@ pub struct Settings {
     /// system proxy. `None` or blank uses the system proxy.
     #[serde(default)]
     pub proxy_url: Option<String>,
+}
+
+impl std::fmt::Debug for Settings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Destructured without `..`: a new field fails to compile until it is listed here.
+        let Settings {
+            version,
+            rules,
+            fallback_target,
+            fallback_target_alt,
+            default_engine,
+            last_engine,
+            debounce_ms,
+            claude_model,
+            deepseek_model,
+            openai_profiles,
+            proxy_url,
+        } = self;
+        f.debug_struct("Settings")
+            .field("version", version)
+            .field("rules", rules)
+            .field("fallback_target", fallback_target)
+            .field("fallback_target_alt", fallback_target_alt)
+            .field("default_engine", default_engine)
+            .field("last_engine", last_engine)
+            .field("debounce_ms", debounce_ms)
+            .field("claude_model", claude_model)
+            .field("deepseek_model", deepseek_model)
+            .field("openai_profiles", openai_profiles)
+            .field("proxy_url", &proxy_url.as_deref().map(redact_proxy))
+            .finish()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Error)]

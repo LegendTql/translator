@@ -193,42 +193,43 @@ pub fn is_local_url(url: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Byte range of the password in a proxy URL (`scheme://user:password@host…`), if any.
-/// Works on raw text, so it also covers URLs that do not parse.
-fn proxy_password_range(url: &str) -> Option<std::ops::Range<usize>> {
+/// The proxy URL with its password replaced by `***`, safe for errors and logs.
+/// Works on raw text, so it also covers URLs that do not parse. Everything up to the last
+/// `@` counts as userinfo, so a password with unencoded `/`, `?`, `#` or `@` is hidden too
+/// (a path containing `@` is over-redacted, which is harmless for a proxy URL).
+pub fn redact_proxy(url: &str) -> String {
     let start = url.find("://").map_or(0, |i| i + 3);
     let rest = &url[start..];
-    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
-    let userinfo = &authority[..authority.rfind('@')?];
-    let colon = userinfo.find(':')?;
-    Some(start + colon + 1..start + userinfo.len())
-}
-
-/// The proxy URL with its password replaced by `***`, safe for errors and logs.
-pub fn redact_proxy(url: &str) -> String {
-    match proxy_password_range(url) {
-        Some(r) => format!("{}***{}", &url[..r.start], &url[r.end..]),
+    let Some(at) = rest.rfind('@') else {
+        return url.to_string();
+    };
+    match rest[..at].find(':') {
+        Some(colon) => format!("{}***{}", &url[..start + colon + 1], &rest[at..]),
         None => url.to_string(),
     }
 }
 
-/// The shared HTTP client. With `proxy` set, every request goes through it (this overrides the
-/// system proxy); with `None`, the system proxy (Windows settings) and proxy environment
+/// The shared HTTP client. With `proxy` set, every request except to localhost goes through
+/// it (this overrides the system proxy); with `None`, the system proxy (Windows settings) and proxy environment
 /// variables apply. Errors are user-facing and never contain the proxy password.
 pub fn http_client(proxy: Option<&str>) -> Result<reqwest::Client, String> {
     let mut builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(60));
     if let Some(url) = proxy {
-        let p = reqwest::Proxy::all(url)
-            .map_err(|_| format!("Proxy {} is not a valid URL", redact_proxy(url)))?;
-        builder = builder.proxy(p);
+        // The URL is not echoed: when it does not parse, its password may not be found.
+        let p = reqwest::Proxy::all(url).map_err(|_| {
+            "Proxy is not a valid URL — if the password contains / ? # or @, percent-encode it"
+                .to_string()
+        })?;
+        // Local servers (e.g. Ollama) are always reached directly.
+        builder = builder.proxy(p.no_proxy(reqwest::NoProxy::from_string("localhost,127.0.0.1,::1")));
     }
     builder.build().map_err(|e| {
-        let mut msg = format!("Could not set up the network connection: {e}");
-        if let Some(r) = proxy.and_then(|u| proxy_password_range(u).map(|r| &u[r])).filter(|p| !p.is_empty()) {
-            msg = msg.replace(r, "***");
+        let msg = format!("Could not set up the network connection: {e}");
+        match proxy {
+            Some(url) => msg.replace(url, &redact_proxy(url)),
+            None => msg,
         }
-        msg
     })
 }

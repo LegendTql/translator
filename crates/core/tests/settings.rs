@@ -238,3 +238,14 @@ fn old_settings_without_new_fields_load() {
     assert_eq!(s.proxy_url, None);
     assert!(!dir.path().join("settings.json.bad").exists());
 }
+
+#[test]
+fn debug_output_redacts_the_proxy_password() {
+    for (url, password) in [("http://user:s3cret@host:1", "s3cret"), ("http://user:pa/ss@host:1", "pa/ss")] {
+        let d = Settings { proxy_url: Some(url.into()), ..Default::default() };
+        let out = format!("{d:?}");
+        assert!(!out.contains(password), "{out}");
+        assert!(out.contains("user:***@host:1"), "{out}");
+        assert!(format!("{d:#?}").contains("debounce_ms: 700"), "other fields still shown");
+    }
+}

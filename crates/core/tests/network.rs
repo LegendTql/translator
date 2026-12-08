@@ -84,9 +84,37 @@ async fn socks5_proxy_tunnels_requests() {
 
 #[test]
 fn unparseable_proxy_is_refused_without_leaking_the_password() {
-    let e = http_client(Some("http://user:s3cret@[bad")).unwrap_err();
-    assert!(e.contains("Proxy"), "{e}");
-    assert!(!e.contains("s3cret"), "{e}");
+    // Unencoded `/`, `#` or `?` in a password break URL parsing; the error must not echo it.
+    for (url, password) in [
+        ("http://user:s3cret@[bad", "s3cret"),
+        ("http://user:pa/ss@host:1", "pa/ss"),
+        ("http://user:p#ss@host:1", "p#ss"),
+        ("http://user:p?ss@host:1", "p?ss"),
+    ] {
+        let e = http_client(Some(url)).unwrap_err();
+        assert!(e.starts_with("Proxy is not a valid URL"), "{e}");
+        assert!(!e.contains(password), "{url}: {e}");
+    }
+}
+
+#[tokio::test]
+async fn loopback_targets_bypass_a_manual_proxy() {
+    let proxy = MockServer::start().await;
+    let local = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/x"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("direct"))
+        .mount(&local)
+        .await;
+    let client = http_client(Some(&proxy.uri())).unwrap();
+    let port = local.address().port();
+    for target in [format!("http://127.0.0.1:{port}/x"), format!("http://localhost:{port}/x")] {
+        let body = client.get(&target).send().await.unwrap().text().await.unwrap();
+        assert_eq!(body, "direct", "{target}");
+    }
+    // Nothing listens on [::1]:9; a proxied request would reach the proxy mock instead.
+    let _ = client.get("http://[::1]:9/x").send().await;
+    assert!(proxy.received_requests().await.unwrap().is_empty());
 }
 
 #[test]
@@ -95,7 +123,11 @@ fn redact_proxy_hides_only_the_password() {
     assert_eq!(redact_proxy("socks5://u:p@w:d@10.0.0.1:1080/"), "socks5://u:***@10.0.0.1:1080/");
     assert_eq!(redact_proxy("http://user@host:8080"), "http://user@host:8080");
     assert_eq!(redact_proxy("http://host:8080"), "http://host:8080");
-    assert_eq!(redact_proxy("http://host:8080/a@b"), "http://host:8080/a@b");
+    // Unencoded `/`, `#` or `?` in a password: everything up to the last `@` is userinfo.
+    assert_eq!(redact_proxy("http://user:pa/ss@host:1"), "http://user:***@host:1");
+    assert_eq!(redact_proxy("http://user:p#ss@host:1"), "http://user:***@host:1");
+    assert_eq!(redact_proxy("http://user:p?ss@host:1"), "http://user:***@host:1");
+    assert_eq!(redact_proxy("http://user:p@ss@host:1"), "http://user:***@host:1");
     assert_eq!(redact_proxy("user:s3cret@host:8080"), "user:***@host:8080");
     assert_eq!(redact_proxy("http://[bad:s3cret@x"), "http://[bad:***@x");
 }
@@ -130,7 +162,8 @@ fn unreachable_message_by_host() {
 
 #[tokio::test]
 async fn unreachable_wording_cloud_vs_local() {
-    let client = http_client(None).unwrap();
+    // No proxy at all, so HTTP_PROXY and friends in the environment cannot change the error.
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let e = client.get("http://127.0.0.1:9").send().await.unwrap_err();
     let local = map_reqwest_error("Local", "http://127.0.0.1:9", &e);
     assert_eq!(local, EngineError::Unreachable("http://127.0.0.1:9".into()));

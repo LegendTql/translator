@@ -70,10 +70,11 @@ run's `translator-windows-installer` artifact.
   Proxy, the same ones browsers use) and the `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`
   environment variables. A proxy set only through an automatic configuration (PAC) script
   is not picked up: enter it under Settings › Network instead.
-- **Settings › Network › Proxy (optional)** overrides that for all engines, local
-  OpenAI-compatible servers included. Accepted: `http://`, `https://` and `socks5://` URLs,
-  e.g. `http://127.0.0.1:7890` or `socks5://user:password@10.0.0.1:1080`. Leave it empty to
-  go back to the Windows settings. A proxy URL the app cannot use is refused when saving.
+- **Settings › Network › Proxy (optional)** overrides that for all engines. Local servers
+  (`localhost`, `127.0.0.1`, `::1`, e.g. Ollama) are always reached directly. Accepted:
+  `http://`, `https://` and `socks5://` URLs, e.g. `http://127.0.0.1:7890` or
+  `socks5://user:password@10.0.0.1:1080`. Leave it empty to go back to the Windows settings. A proxy URL the app cannot use is refused when saving;
+  percent-encode `/ ? # @` in a password (e.g. `%2F`).
 - The proxy is stored in `settings.json` in plain text, password included. Error messages
   never show the password.
 - When an engine cannot connect, the message names its URL and says "check your internet
