@@ -140,6 +140,8 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       error.hidden = msg === "";
     };
 
+    const defaultSelect = h("select");
+    defaultSelect.addEventListener("change", () => (rows.default_engine = defaultSelect.value));
     const rulesBox = h("div", { className: "rules" });
     const profilesBox = h("div", { className: "profiles" });
     const addRuleBtn = button("Add rule", () => {
@@ -227,8 +229,6 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     const debounce = h("input", { type: "number", min: "200", max: "5000", step: "100", value: String(rows.debounce_ms) });
     debounce.addEventListener("input", () => (rows.debounce_ms = Number(debounce.value)));
 
-    const defaultSelect = h("select");
-    defaultSelect.addEventListener("change", () => (rows.default_engine = defaultSelect.value));
     function drawDefault(): void {
       const { options, value } = defaultEngineChoices(engines, rows.openai_profiles, rows.default_engine);
       defaultSelect.replaceChildren(...options.map(([v, t]) => Object.assign(document.createElement("option"), { value: v, textContent: t })));
@@ -310,10 +310,14 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
         }
         try {
           await opts.onSaved?.();
+        } catch (err) {
+          failure ||= `Settings saved, but the main window could not refresh: ${String(err)}`;
+        }
+        try {
           // onSaved may have changed last_engine; a retry must not overwrite it with a stale value.
           base = await api.getSettings();
         } catch (err) {
-          failure ||= `Settings saved, but the main window could not refresh: ${String(err)}`;
+          failure ||= `Settings saved, but they could not be reloaded: ${String(err)}`;
         }
         if (failure) {
           showError(failure);
