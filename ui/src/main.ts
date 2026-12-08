@@ -21,6 +21,8 @@ const el = {
   target: $<HTMLSelectElement>("target"),
   engine: $<HTMLSelectElement>("engine"),
   settings: $<HTMLButtonElement>("settings"),
+  minimize: $<HTMLButtonElement>("minimize"),
+  close: $<HTMLButtonElement>("close"),
   input: $<HTMLTextAreaElement>("input"),
   output: $<HTMLDivElement>("output"),
   viewRendered: $<HTMLButtonElement>("view-rendered"),
@@ -282,9 +284,31 @@ function onKey(e: KeyboardEvent): void {
   else if (k === ",") act(() => void settings());
 }
 
+// ---- Frameless window: the header is the drag region (index.html); Tauri's drag script also
+// toggles maximise on a double-click there, so there is no handler for that here. ----
+
+function wireWindow(): void {
+  const win = getCurrentWindow();
+  const fail = (what: string) => (err: unknown) => console.error(`${what} failed:`, err);
+  el.minimize.addEventListener("click", () => void win.minimize().catch(fail("minimize")));
+  el.close.addEventListener("click", () => void win.close().catch(fail("close")));
+  // Maximised: the card drops its margin and corners (styles.css).
+  const syncMaximized = () =>
+    win.isMaximized().then((max) => document.documentElement.toggleAttribute("data-maximized", max), fail("isMaximized"));
+  void syncMaximized();
+  win.onResized(syncMaximized).catch(fail("resize listener"));
+  win.onFocusChanged(({ payload }) => payload && focusInput()).catch(fail("focus listener"));
+}
+
+// The cursor goes to the input whenever the window is activated; the selection is kept.
+function focusInput(): void {
+  if (!isSettingsOpen()) el.input.focus();
+}
+
 function wire(): void {
   restoreSplit();
   wireSplitter();
+  wireWindow();
   // `replacedAll` must be read before the edit: does the selection cover the whole non-empty value?
   let replacedAll = false;
   el.input.addEventListener("beforeinput", () => {
@@ -313,14 +337,7 @@ function wire(): void {
   el.output.addEventListener("click", openLink);
   el.output.addEventListener("auxclick", openLink);
   window.addEventListener("keydown", onKey);
-  // The cursor goes to the input whenever the window is activated; the selection is kept.
-  const focusInput = () => {
-    if (!isSettingsOpen()) el.input.focus();
-  };
   window.addEventListener("focus", focusInput);
-  getCurrentWindow()
-    .onFocusChanged(({ payload }) => payload && focusInput())
-    .catch((err) => console.error("focus listener failed:", err));
 }
 
 const usable = (e: api.EngineInfo) => e.hasKey || !e.needsKey;

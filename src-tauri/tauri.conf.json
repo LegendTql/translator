@@ -18,6 +18,9 @@
         "height": 600,
         "minWidth": 640,
         "minHeight": 380,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
         "onNewWindow": { "action": "deny" }
       }
     ],

@@ -1,10 +1,13 @@
 /* Mac-style floating card (spec 2026-12-08-mac-style-ui-design.md). Every colour is a custom property so the
-   light and dark themes share all rules. Text pairs are at least 4.5:1 in both themes. */
+   light and dark themes share all rules. Text pairs are at least 4.5:1 in both themes.
+   The window is frameless and transparent: the card is the window, inside a small transparent margin (--frame). */
 :root {
-  --backdrop: #dcdde3;
-  --card: rgba(255, 255, 255, 0.92);
+  --frame: 10px;
+  --card-radius: 18px;
+  --card: #ffffff;
   --card-border: #c9cad1;
-  --card-shadow: 0 8px 28px rgba(30, 30, 40, 0.18);
+  /* offset + blur fit inside the margin: a shadow cut off at the window edge would draw a square frame */
+  --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
   --hair: #e4e4ea;
   --fg: #1d1d1f;
   --muted: #6e6e73;
@@ -23,6 +26,8 @@
   --seg-track: #e3e3e8;
   --seg-on: #ffffff;
   --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+  --close-hover: #c42b1c; /* white on it: 5.6:1 */
+  --on-close: #ffffff;
   --error: #b3261e;
   --warn: #8a5300;
   --focus: #0a64d6;
@@ -40,10 +45,9 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --backdrop: #0e0e10;
     --card: #1e1e20;
     --card-border: #3a3a3d;
-    --card-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+    --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
     --hair: #2e2e31;
     --fg: #f5f5f7;
     --muted: #a1a1a6;
@@ -80,11 +84,11 @@
 html, body {
   height: 100%;
   margin: 0;
+  background: transparent;
 }
 
 body {
-  padding: 12px;
-  background: var(--backdrop);
+  padding: var(--frame);
   color: var(--fg);
   font: 14px/1.5 var(--sans);
   -webkit-font-smoothing: antialiased;
@@ -141,9 +145,16 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline-offset
   overflow: hidden;
   background: var(--card);
   border: 1px solid var(--card-border);
-  border-radius: 18px;
+  border-radius: var(--card-radius);
   box-shadow: var(--card-shadow);
 }
+
+/* Maximised (set by main.ts): the card fills the screen. */
+html[data-maximized] {
+  --frame: 0px;
+  --card-radius: 0px;
+}
+html[data-maximized] .card { border: 0; box-shadow: none; }
 
 .spacer { flex: 1 1 auto; }
 
@@ -157,7 +168,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline-offset
   padding: 12px 14px 12px 18px;
   border-bottom: 1px solid var(--hair);
 }
-.logo { flex: none; color: var(--muted); }
+/* An SVG, which Tauri's drag script skips: let presses fall through to the header (the drag region). */
+.logo { flex: none; color: var(--muted); pointer-events: none; }
 .badge {
   flex: none;
   font-size: 13px;
@@ -178,6 +190,10 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline-offset
 .shortcuts { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bar .spacer { min-width: 0; }
 .bar .label, .bar .icon { flex: none; }
+/* Window buttons: minimise and close at the far right */
+.bar .win { width: 28px; height: 28px; padding: 0; border-radius: 50%; }
+.bar .win + .win { margin-left: -6px; }
+.bar .win.close:hover:not(:disabled) { background: var(--close-hover); color: var(--on-close); }
 /* The selects give way first, so the gear always stays inside the card. */
 .bar select { flex: 0 1 auto; min-width: 0; max-width: 30vw; }
 /* Only the hint and the label go; the "translating…" cue (.busy) stays at every width. */
@@ -348,10 +364,12 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline-offset
   word-break: break-word;
 }
 
-/* Settings: a sheet over a dimmed backdrop */
+/* Settings: a sheet over a dimmed backdrop, only over the card (the transparent margin stays clear) */
 .overlay {
   position: fixed;
-  inset: 0;
+  inset: var(--frame);
+  border-radius: var(--card-radius);
+  overflow: hidden;
   z-index: 10;
   display: flex;
   align-items: center;

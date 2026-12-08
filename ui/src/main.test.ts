@@ -42,12 +42,24 @@ vi.mock("./api", () => ({
   copyFormatted: vi.fn(async () => undefined),
 }));
 
-// The window's focus callback, as main.ts registered it.
+// The window's focus and resize callbacks, as main.ts registered them.
 let windowFocus: (e: { payload: boolean }) => void = () => {};
+let windowResized: () => void = () => {};
+const win = vi.hoisted(() => ({
+  minimize: vi.fn(async () => undefined),
+  close: vi.fn(async () => undefined),
+  isMaximized: vi.fn(async () => false),
+  toggleMaximize: vi.fn(async () => undefined),
+}));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
+    ...win,
     onFocusChanged: vi.fn(async (cb: typeof windowFocus) => {
       windowFocus = cb;
+      return () => {};
+    }),
+    onResized: vi.fn(async (cb: typeof windowResized) => {
+      windowResized = cb;
       return () => {};
     }),
   }),
@@ -312,5 +324,69 @@ describe("main", () => {
     expect(document.activeElement).toBe(field);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     await flush();
+  });
+
+  it("the minimize and close buttons sit after the gear and call the window API", () => {
+    const min = byId<HTMLButtonElement>("minimize");
+    const close = byId<HTMLButtonElement>("close");
+    expect(min.getAttribute("aria-label")).toBe("Minimize");
+    expect(close.getAttribute("aria-label")).toBe("Close");
+    const bar = document.querySelector("header.bar")!;
+    expect([...bar.children].slice(-3).map((n) => n.id)).toEqual(["settings", "minimize", "close"]);
+    for (const b of [min, close]) {
+      expect(b.type).toBe("button");
+      expect(b.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    }
+    expect(win.minimize).not.toHaveBeenCalled();
+    min.click();
+    expect(win.minimize).toHaveBeenCalledTimes(1);
+    expect(win.close).not.toHaveBeenCalled();
+    close.click();
+    expect(win.close).toHaveBeenCalledTimes(1);
+    expect(win.minimize).toHaveBeenCalledTimes(1);
+  });
+
+  it("the header and its non-interactive children are the drag region; controls are not", () => {
+    const bar = document.querySelector<HTMLElement>("header.bar")!;
+    const drag = (n: Element) => n.getAttribute("data-tauri-drag-region");
+    // Tauri's bare attribute only matches direct hits, so each plain child carries it too.
+    expect(drag(bar)).toBe("");
+    for (const id of ["status", "status-hint", "busy"]) expect(drag(byId(id)), id).toBe("");
+    expect(drag(bar.querySelector(".spacer")!)).toBe("");
+    const controls = bar.querySelectorAll("button, select, input, label, a, textarea, [tabindex]");
+    expect(controls.length).toBeGreaterThanOrEqual(5);
+    for (const c of controls) expect(drag(c), c.id || c.tagName).toBeNull();
+    for (const c of bar.querySelectorAll("button, select")) {
+      expect(c.closest("[data-tauri-drag-region]"), c.id).toBe(bar);
+    }
+    // The logo is an SVG, which Tauri's drag script skips: clicks must fall through to the header.
+    const style = Object.assign(document.createElement("style"), { textContent: css });
+    document.head.append(style);
+    try {
+      expect(getComputedStyle(bar.querySelector(".logo")!).pointerEvents).toBe("none");
+    } finally {
+      style.remove();
+    }
+  });
+
+  it("double-click maximise is left to Tauri's drag region: no extra handler toggles it", () => {
+    const bar = document.querySelector<HTMLElement>("header.bar")!;
+    // Tauri's drag script maps a double mousedown on the region to its own toggle; a second toggle would undo it.
+    bar.dispatchEvent(new MouseEvent("mousedown", { detail: 2, bubbles: true }));
+    bar.dispatchEvent(new MouseEvent("dblclick", { detail: 2, bubbles: true }));
+    expect(win.toggleMaximize).not.toHaveBeenCalled();
+  });
+
+  it("data-maximized on <html> follows the window's maximised state", async () => {
+    const root = document.documentElement;
+    expect(root.hasAttribute("data-maximized")).toBe(false);
+    win.isMaximized.mockResolvedValueOnce(true);
+    windowResized();
+    await flush();
+    expect(root.hasAttribute("data-maximized")).toBe(true);
+    win.isMaximized.mockResolvedValueOnce(false);
+    windowResized();
+    await flush();
+    expect(root.hasAttribute("data-maximized")).toBe(false);
   });
 });
