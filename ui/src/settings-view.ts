@@ -14,10 +14,33 @@ export function addRule(rules: Rule[], sources: string[], fallback: string): Rul
   return free === undefined ? rules : [...rules, { source: free, target: fallback }];
 }
 
-export function rowsToSettings(base: Settings, rows: SettingsRows): Settings {
+const DEBOUNCE_MIN = 200;
+const DEBOUNCE_MAX = 5000;
+const DEBOUNCE_DEFAULT = 700;
+/** An empty or non-numeric field gives the default; others are clamped to the allowed range. */
+export function clampDebounce(v: number): number {
+  return Number.isFinite(v) && v !== 0 ? Math.min(DEBOUNCE_MAX, Math.max(DEBOUNCE_MIN, Math.round(v))) : DEBOUNCE_DEFAULT;
+}
+
+/** Options for the default-engine select: built-in engines plus every profile (saved or not). */
+export function defaultEngineChoices(
+  engines: { id: string; name: string }[],
+  profiles: OpenAiProfile[],
+  current: string,
+): { options: [string, string][]; value: string } {
+  const options: [string, string][] = [
+    ...engines.filter((e) => !e.id.startsWith("openai:")).map((e): [string, string] => [e.id, e.name]),
+    ...profiles.map((p): [string, string] => [`openai:${p.id}`, p.name.trim() || "(unnamed profile)"]),
+  ];
+  return { options, value: options.some(([id]) => id === current) ? current : "claude" };
+}
+
+export function rowsToSettings(base: Settings | api.SettingsDto, rows: SettingsRows): Settings {
+  const { keys_set: _keys, ...plain } = base as Partial<api.SettingsDto> & Settings;
   return {
-    ...base,
+    ...plain,
     ...rows,
+    debounce_ms: clampDebounce(rows.debounce_ms),
     rules: rows.rules.map((r) => ({ ...r })),
     claude_model: rows.claude_model.trim(),
     openai_profiles: rows.openai_profiles.map((p) => ({
@@ -37,6 +60,7 @@ export interface SettingsOptions {
 }
 
 let open = false;
+export const isSettingsOpen = (): boolean => open;
 
 function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -182,13 +206,14 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
           const link = removeKeyLink(k, drawProfiles);
           if (link) keyWrap.append(link);
           return h("div", { className: "profile" },
-            field("Name", text(p.name, (v) => (p.name = v))),
+            field("Name", text(p.name, (v) => ((p.name = v), drawDefault()))),
             field("Base URL", text(p.base_url, (v) => (p.base_url = v))),
             field("Model", text(p.model, (v) => (p.model = v))),
             field("API key (optional)", keyWrap),
             button("Remove profile", () => {
               rows.openai_profiles.splice(i, 1);
               drawProfiles();
+              drawDefault();
             }),
           );
         }),
@@ -197,11 +222,21 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
 
     drawRules();
     drawProfiles();
+    drawDefault();
 
     const debounce = h("input", { type: "number", min: "200", max: "5000", step: "100", value: String(rows.debounce_ms) });
     debounce.addEventListener("input", () => (rows.debounce_ms = Number(debounce.value)));
 
-    const saveBtn = button("Save", () => void save(), "primary");
+    const defaultSelect = h("select");
+    defaultSelect.addEventListener("change", () => (rows.default_engine = defaultSelect.value));
+    function drawDefault(): void {
+      const { options, value } = defaultEngineChoices(engines, rows.openai_profiles, rows.default_engine);
+      defaultSelect.replaceChildren(...options.map(([v, t]) => Object.assign(document.createElement("option"), { value: v, textContent: t })));
+      defaultSelect.value = value;
+      rows.default_engine = value;
+    }
+
+    const saveBtn = button("Save", () => void save().catch((err) => showError(String(err))), "primary");
     const cancelBtn = button("Cancel", () => close());
     const panel = h("div", { className: "settings-panel", role: "dialog", ariaModal: "true", ariaLabel: "Settings" },
       h("h2", { textContent: "Settings" }),
@@ -223,12 +258,13 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
         button("Add profile", () => {
           rows.openai_profiles.push({ id: crypto.randomUUID(), name: "", base_url: "", model: "" });
           drawProfiles();
+          drawDefault();
         }),
       ),
       h("section", {},
         h("h3", { textContent: "Behavior" }),
         field("Debounce (ms)", debounce),
-        field("Default engine", select(engines.map((e): [string, string] => [e.id, e.name]), rows.default_engine, (v) => (rows.default_engine = v))),
+        field("Default engine", defaultSelect),
       ),
       error,
       h("div", { className: "actions" }, cancelBtn, saveBtn),
@@ -246,17 +282,20 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       close();
     }
 
+    let base: Settings | api.SettingsDto = dto;
+
     async function save(): Promise<void> {
       saveBtn.disabled = true;
       showError("");
       try {
         try {
-          await api.saveSettings(rowsToSettings(dto, rows));
+          await api.saveSettings(rowsToSettings(base, rows));
         } catch (err) {
           showError(String(err));
           return;
         }
         // Settings are saved; apply key changes (new profiles exist now), then tell the main window.
+        let failure = "";
         try {
           const jobs: [string, string | null][] = [];
           for (const k of [keys.claude, keys.google, keys.deepl]) if (k.input.value !== "") jobs.push([k.id, k.input.value]);
@@ -267,10 +306,18 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
           for (const id of original) if (!rows.openai_profiles.some((p) => p.id === id)) jobs.push([`openai:${id}`, null]);
           for (const [id, key] of jobs) await api.setApiKey(id, key);
         } catch (err) {
-          showError(`Settings saved, but a key could not be updated: ${String(err)}`);
-          return;
-        } finally {
+          failure = `Settings saved, but a key could not be updated: ${String(err)}`;
+        }
+        try {
           await opts.onSaved?.();
+          // onSaved may have changed last_engine; a retry must not overwrite it with a stale value.
+          base = await api.getSettings();
+        } catch (err) {
+          failure ||= `Settings saved, but the main window could not refresh: ${String(err)}`;
+        }
+        if (failure) {
+          showError(failure);
+          return;
         }
         close();
       } finally {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addRule, keyFieldPlaceholder, rowsToSettings, type SettingsRows } from "./settings-view";
+import { addRule, clampDebounce, defaultEngineChoices, keyFieldPlaceholder, rowsToSettings, type SettingsRows } from "./settings-view";
 import type { Settings } from "./api";
 
 const base: Settings = {
@@ -67,5 +67,39 @@ describe("keyFieldPlaceholder", () => {
   it("marks a stored key", () => {
     expect(keyFieldPlaceholder(true)).toBe("•••• set");
     expect(keyFieldPlaceholder(false)).toBe("");
+  });
+});
+
+describe("defaultEngineChoices", () => {
+  const engines = [
+    { id: "claude", name: "Claude" },
+    { id: "openai:old", name: "Old" },
+    { id: "google", name: "Google" },
+  ];
+  const prof = (id: string, name: string) => ({ id, name, base_url: "u", model: "m" });
+  it("lists built-ins plus every current profile, including unsaved ones", () => {
+    const { options } = defaultEngineChoices(engines, [prof("new", "Mine")], "claude");
+    expect(options).toEqual([["claude", "Claude"], ["google", "Google"], ["openai:new", "Mine"]]);
+  });
+  it("keeps a valid choice, including an unsaved profile", () => {
+    expect(defaultEngineChoices(engines, [prof("new", "Mine")], "openai:new").value).toBe("openai:new");
+  });
+  it("resets to claude when the chosen profile was removed", () => {
+    expect(defaultEngineChoices(engines, [], "openai:old").value).toBe("claude");
+  });
+});
+
+describe("rowsToSettings extras", () => {
+  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", openai_profiles: [] };
+  it("drops keys_set from the payload", () => {
+    const s = rowsToSettings({ ...base, keys_set: { claude: true } }, rows);
+    expect("keys_set" in s).toBe(false);
+  });
+  it("clamps the debounce", () => {
+    expect(clampDebounce(0)).toBe(700);
+    expect(clampDebounce(NaN)).toBe(700);
+    expect(clampDebounce(50)).toBe(200);
+    expect(clampDebounce(99999)).toBe(5000);
+    expect(clampDebounce(900)).toBe(900);
   });
 });

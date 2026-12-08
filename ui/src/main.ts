@@ -1,7 +1,7 @@
 // Wiring: holds the state, runs effects, renders, handles shortcuts. Logic lives in state.ts / render.ts.
 import * as api from "./api";
 import { copyPayloads, renderMarkdown } from "./render";
-import { openSettings } from "./settings-view";
+import { isSettingsOpen, openSettings } from "./settings-view";
 import { initial, statusText, update, type Effect, type Event, type State } from "./state";
 
 const NO_ENGINE = "Set up an engine in Settings (Ctrl+,) to start translating.";
@@ -154,7 +154,7 @@ const settings = () =>
     .finally(() => el.input.focus());
 
 function onKey(e: KeyboardEvent): void {
-  if (!e.ctrlKey || e.isComposing) return;
+  if (!e.ctrlKey || e.isComposing || isSettingsOpen()) return;
   const k = e.key.toLowerCase();
   const isC = k === "c" || e.code === "KeyC";
   const act = (f: () => void) => {
@@ -211,6 +211,7 @@ const option = (value: string, text: string, disabled = false) =>
   Object.assign(document.createElement("option"), { value, textContent: text, disabled });
 
 function fillEngines(engines: api.EngineInfo[]): void {
+  // replaceChildren resets the selection; render() (via the dispatch that follows) restores state.engine.
   el.engine.replaceChildren(...engines.map((e) => option(e.id, usable(e) ? e.name : `${e.name} (no key)`, !usable(e))));
 }
 
