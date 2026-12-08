@@ -1,0 +1,53 @@
+name: windows
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install UI dependencies
+        working-directory: ui
+        run: npm ci
+
+      # `tauri::generate_context!` embeds ui/dist, so it must exist before cargo builds the app.
+      - name: Build UI
+        working-directory: ui
+        run: npm run build
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: UI tests
+        working-directory: ui
+        run: npx vitest run --passWithNoTests
+
+      - name: Build NSIS installer
+        working-directory: ui
+        run: npm run tauri -- build --bundles nsis
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: translator-windows-installer
+          path: target/release/bundle/nsis/*.exe
+          if-no-files-found: error

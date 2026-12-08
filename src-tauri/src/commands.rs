@@ -1,0 +1,276 @@
+//! Tauri commands: settings, keys, languages, engines, detection and translation.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+
+use futures::StreamExt;
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, State};
+use translator_core::run::{run_translation, Update};
+use translator_core::{
+    http_client, load_settings, resolve_target, supported_sources, supported_targets, ClaudeEngine,
+    DeeplEngine, Detection, Detector, EngineId, GoogleEngine, Jobs, MtTranslator, OpenAiEngine,
+    SecretStore, Settings, SourceChoice, TargetLang, TranslateRequest, Translator,
+};
+
+const CLAUDE_BASE_URL: &str = "https://api.anthropic.com";
+const GOOGLE_BASE_URL: &str = "https://translation.googleapis.com";
+
+pub struct AppState {
+    settings_path: PathBuf,
+    settings: Mutex<Settings>,
+    detector: RwLock<Detector>,
+    jobs: Jobs,
+    secrets: Arc<dyn SecretStore>,
+    client: reqwest::Client,
+}
+
+impl AppState {
+    /// Loads `settings.json` from `config_dir` (defaults if missing or invalid).
+    pub fn new(config_dir: PathBuf, secrets: Arc<dyn SecretStore>) -> Self {
+        let settings_path = config_dir.join("settings.json");
+        let settings = load_settings(&settings_path);
+        let detector = Detector::new(&settings.recognized_languages());
+        Self {
+            settings_path,
+            settings: Mutex::new(settings),
+            detector: RwLock::new(detector),
+            jobs: Jobs::new(),
+            secrets,
+            client: http_client(),
+        }
+    }
+
+    fn has_key(&self, id: &str) -> bool {
+        matches!(self.secrets.get(id), Ok(Some(k)) if !k.is_empty())
+    }
+}
+
+#[derive(Serialize)]
+pub struct SettingsDto {
+    #[serde(flatten)]
+    settings: Settings,
+    keys_set: HashMap<String, bool>,
+}
+
+#[derive(Serialize)]
+pub struct SourceDto {
+    code: &'static str,
+    name: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct TargetDto {
+    tag: &'static str,
+    name: &'static str,
+    base: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct LanguagesDto {
+    sources: Vec<SourceDto>,
+    targets: Vec<TargetDto>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineInfo {
+    id: String,
+    name: String,
+    has_key: bool,
+    needs_key: bool,
+}
+
+#[derive(Clone, Serialize)]
+struct TranslationEvent {
+    seq: u64,
+    update: Update,
+}
+
+/// `(id, display name, needs key)` in dropdown order: claude, openai:*, google, deepl.
+fn engine_entries(s: &Settings) -> Vec<(String, String, bool)> {
+    let mut out = vec![(EngineId::Claude.to_string(), "Claude".to_string(), true)];
+    out.extend(s.openai_profiles.iter().map(|p| {
+        (
+            EngineId::OpenAi(p.id.clone()).to_string(),
+            p.name.clone(),
+            false,
+        )
+    }));
+    out.push((EngineId::Google.to_string(), "Google".to_string(), true));
+    out.push((EngineId::Deepl.to_string(), "DeepL".to_string(), true));
+    out
+}
+
+fn build_engine(
+    s: &Settings,
+    secrets: &dyn SecretStore,
+    engine: &str,
+    client: &reqwest::Client,
+) -> Result<Arc<dyn Translator>, String> {
+    let id: EngineId = engine.parse()?;
+    let api_key = secrets.get(engine)?;
+    let client = client.clone();
+    Ok(match id {
+        EngineId::Claude => Arc::new(ClaudeEngine {
+            base_url: CLAUDE_BASE_URL.into(),
+            model: s.claude_model.clone(),
+            api_key,
+            client,
+        }),
+        EngineId::OpenAi(pid) => {
+            let p = s
+                .openai_profiles
+                .iter()
+                .find(|p| p.id == pid)
+                .ok_or_else(|| format!("unknown engine id: {engine}"))?;
+            Arc::new(OpenAiEngine {
+                name: p.name.clone(),
+                base_url: p.base_url.clone(),
+                model: p.model.clone(),
+                api_key,
+                client,
+            })
+        }
+        EngineId::Google => Arc::new(MtTranslator(GoogleEngine {
+            base_url: GOOGLE_BASE_URL.into(),
+            api_key,
+            client,
+        })),
+        EngineId::Deepl => Arc::new(MtTranslator(DeeplEngine {
+            base_url_override: None,
+            api_key,
+            client,
+        })),
+    })
+}
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> SettingsDto {
+    let settings = state.settings.lock().unwrap().clone();
+    let keys_set = engine_entries(&settings)
+        .into_iter()
+        .map(|(id, _, _)| {
+            let set = state.has_key(&id);
+            (id, set)
+        })
+        .collect();
+    SettingsDto { settings, keys_set }
+}
+
+#[tauri::command]
+pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), String> {
+    translator_core::save_settings(&state.settings_path, &settings).map_err(|e| e.to_string())?;
+    *state.detector.write().unwrap() = Detector::new(&settings.recognized_languages());
+    *state.settings.lock().unwrap() = settings;
+    Ok(())
+}
+
+/// Stores the key for an engine id; `None` or a blank key deletes it.
+#[tauri::command]
+pub fn set_api_key(
+    state: State<'_, AppState>,
+    engine: String,
+    key: Option<String>,
+) -> Result<(), String> {
+    engine.parse::<EngineId>()?;
+    match key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+        Some(k) => state.secrets.set(&engine, k),
+        None => state.secrets.delete(&engine),
+    }
+}
+
+#[tauri::command]
+pub fn list_languages() -> LanguagesDto {
+    LanguagesDto {
+        sources: supported_sources()
+            .iter()
+            .map(|s| SourceDto {
+                code: s.code(),
+                name: s.english_name(),
+            })
+            .collect(),
+        targets: supported_targets()
+            .iter()
+            .map(|t| TargetDto {
+                tag: t.tag(),
+                name: t.display_name(),
+                base: t.base().code(),
+            })
+            .collect(),
+    }
+}
+
+#[tauri::command]
+pub fn list_engines(state: State<'_, AppState>) -> Vec<EngineInfo> {
+    let settings = state.settings.lock().unwrap().clone();
+    engine_entries(&settings)
+        .into_iter()
+        .map(|(id, name, needs_key)| EngineInfo {
+            has_key: state.has_key(&id),
+            id,
+            name,
+            needs_key,
+        })
+        .collect()
+}
+
+/// Runs off the main thread: detection over long text takes a moment.
+#[tauri::command(async)]
+pub fn detect(state: State<'_, AppState>, text: String) -> Detection {
+    state.detector.read().unwrap().detect(&text)
+}
+
+#[tauri::command]
+pub fn resolve(state: State<'_, AppState>, source: SourceChoice) -> TargetLang {
+    resolve_target(&state.settings.lock().unwrap(), source)
+}
+
+/// Starts job `seq` (cancelling the previous one) and returns at once; progress
+/// arrives as `"translation"` events with payload `{ seq, update }`.
+#[tauri::command]
+pub fn translate(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    seq: u64,
+    engine: String,
+    text: String,
+    source: SourceChoice,
+    target: TargetLang,
+) -> Result<(), String> {
+    let engine = {
+        let settings = state.settings.lock().unwrap();
+        build_engine(&settings, state.secrets.as_ref(), &engine, &state.client)?
+    };
+    let cancel = state.jobs.start(seq);
+    let req = TranslateRequest {
+        text,
+        source,
+        target,
+    };
+    tauri::async_runtime::spawn(async move {
+        let updates = run_translation(engine, req, cancel);
+        let mut updates = std::pin::pin!(updates);
+        while let Some(update) = updates.next().await {
+            if let Err(e) = app.emit("translation", TranslationEvent { seq, update }) {
+                eprintln!("failed to emit translation update: {e}");
+            }
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn cancel(state: State<'_, AppState>) {
+    state.jobs.cancel_all();
+}
+
+#[tauri::command]
+pub fn set_last_engine(state: State<'_, AppState>, engine: String) {
+    let mut settings = state.settings.lock().unwrap();
+    settings.last_engine = Some(engine);
+    if let Err(e) = translator_core::save_settings(&state.settings_path, &settings) {
+        eprintln!("failed to save last engine: {e}");
+    }
+}

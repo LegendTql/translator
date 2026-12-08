@@ -1,0 +1,84 @@
+# Translator
+
+A Windows desktop translator for English ⇄ Chinese that keeps Markdown intact.
+Tauri v2: the Rust library `crates/core` (`translator-core`) holds all the logic,
+`src-tauri` wires it to the window and the OS credential store, and `ui/` is the
+web front end (Vite + TypeScript).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `crates/core` | Languages, settings, detection, code protection, Markdown pipeline, engines, orchestration. Fully unit-tested, no window needed. |
+| `src-tauri` | Tauri app: commands (`src/commands.rs`), keyring (`src/keyring_store.rs`), config (`tauri.conf.json`, `capabilities/`). |
+| `ui` | Front end. `npm run tauri …` runs the Tauri CLI from the repo root. |
+| `.github/workflows/windows.yml` | Windows CI: tests, clippy, UI tests, NSIS installer artifact. |
+
+## Development setup
+
+1. Rust stable via [rustup](https://rustup.rs).
+2. Node 22. With [nvm](https://github.com/nvm-sh/nvm): `nvm install 22`, or put an
+   installed Node 22 first on `PATH` (e.g. `export PATH=~/.nvm/versions/node/v22.*/bin:$PATH`).
+3. Install the UI dependencies: `cd ui && npm ci`.
+4. Platform prerequisites for Tauri: on Windows, the MSVC build tools and WebView2
+   (preinstalled on Windows 10/11); on Linux, the webkit2gtk dev packages
+   (see <https://tauri.app/start/prerequisites/>).
+
+Run the app with hot reload:
+
+```sh
+cd ui
+npm run tauri dev
+```
+
+Tests:
+
+```sh
+cargo test -p translator-core      # core logic, works anywhere
+cargo test --workspace             # also the app crate (needs the Tauri prerequisites and ui/dist: run `npm run build` in ui/ first)
+cd ui && npx vitest run            # UI tests
+```
+
+Without the webkit2gtk packages (e.g. a headless Linux server) only
+`translator-core` builds; the app crate is checked by the Windows workflow.
+
+## Building on Windows
+
+```powershell
+cd ui
+npm ci
+npm run tauri -- build --bundles nsis
+```
+
+The installer is written to `target\release\bundle\nsis\Translator_<version>_x64-setup.exe`.
+Every push and pull request also builds it on GitHub Actions; download it from the
+run's `translator-windows-installer` artifact.
+
+## Where settings and keys live
+
+- **Settings:** `settings.json` in the app config dir —
+  `%APPDATA%\app.translator.desktop\settings.json` on Windows
+  (`~/.config/app.translator.desktop/settings.json` on Linux). A corrupt, invalid or
+  newer-version file is set aside as `settings.json.bad` and defaults are used.
+- **API keys:** never in `settings.json`. On Windows they are in Credential Manager
+  (Windows Credentials → Generic Credentials), service `translator-app`, one entry
+  per engine id, shown as `<engine id>.translator-app` (e.g. `claude.translator-app`,
+  `openai:<profile id>.translator-app`).
+  Non-Windows dev builds keep keys in `dev-keys.ron` in the app config dir, in plain
+  text — not secure; the app prints a warning at startup.
+- **Window size and position:** saved by the window-state plugin in the app config dir.
+
+## Adding a language
+
+Languages are defined in one place, `crates/core/src/lang.rs`:
+
+1. Add the source language to `SOURCES` (code, English name, Lingua language, DeepL
+   and Google codes) and to `SOURCE_LANGS`.
+2. Add its target variants to `TARGETS` (tag, base source code, display name, name used
+   in the LLM prompt, DeepL and Google codes) and to `TARGET_LANGS`.
+3. Enable the matching Lingua feature in `crates/core/Cargo.toml`
+   (`lingua = { …, features = ["english", "chinese", "<language>"] }`).
+4. Optionally add a default rule in `Settings::default()` (`crates/core/src/settings.rs`).
+5. Update the tests in `lang.rs` and run `cargo test -p translator-core`.
+
+The UI gets the lists from the `list_languages` command, so it needs no change.
