@@ -185,12 +185,16 @@ pub fn unreachable_message(url: &str) -> String {
     }
 }
 
-/// True when the URL's host is `localhost`, `127.0.0.1` or `[::1]`.
+/// True when the URL's host is `localhost`, a 127.0.0.0/8 address or `[::1]`.
 pub fn is_local_url(url: &str) -> bool {
-    reqwest::Url::parse(url)
-        .ok()
-        .and_then(|u| u.host_str().map(|h| matches!(h, "localhost" | "127.0.0.1" | "[::1]")))
-        .unwrap_or(false)
+    let Some(host) = reqwest::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)) else {
+        return false;
+    };
+    // IPv6 hosts come in brackets; the URL parser has already lowercased names and normalised IPv4.
+    match host.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>() {
+        Ok(ip) => ip.is_loopback(),
+        Err(_) => host == "localhost",
+    }
 }
 
 /// The proxy URL with its password replaced by `***`, safe for errors and logs.
@@ -209,13 +213,55 @@ pub fn redact_proxy(url: &str) -> String {
     }
 }
 
+/// How a translation job reaches an engine's server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Route {
+    /// A local server (see [`is_local_url`]): always direct, never through any proxy.
+    Direct,
+    /// The manual proxy from Settings › Network.
+    Manual(String),
+    /// The system proxy (Windows settings) and proxy environment variables. They are read when the
+    /// client is built, so a client is built per job to follow a proxy tool switching them.
+    System,
+}
+
+impl Route {
+    /// Local servers are reached directly; anything else through the manual proxy if one is set,
+    /// otherwise through the system proxy.
+    pub fn for_engine(base_url: &str, proxy: Option<&str>) -> Route {
+        match proxy {
+            _ if is_local_url(base_url) => Route::Direct,
+            Some(p) => Route::Manual(p.to_string()),
+            None => Route::System,
+        }
+    }
+
+    /// A new client for this route. Errors are user-facing and never contain the proxy password.
+    pub fn client(&self) -> Result<reqwest::Client, String> {
+        match self {
+            Route::Direct => Ok(direct_client()),
+            Route::Manual(p) => http_client(Some(p)),
+            Route::System => http_client(None),
+        }
+    }
+}
+
+fn client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(60))
+}
+
+/// A client that uses no proxy at all (neither the system one nor the environment's), for local servers.
+pub fn direct_client() -> reqwest::Client {
+    client_builder().no_proxy().build().expect("HTTP client without a proxy")
+}
+
 /// The shared HTTP client. With `proxy` set, every request except to localhost goes through
 /// it (this overrides the system proxy); with `None`, the system proxy (Windows settings) and proxy environment
 /// variables apply. Errors are user-facing and never contain the proxy password.
 pub fn http_client(proxy: Option<&str>) -> Result<reqwest::Client, String> {
-    let mut builder = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(10))
-        .read_timeout(Duration::from_secs(60));
+    let mut builder = client_builder();
     if let Some(url) = proxy {
         // The URL is not echoed: when it does not parse, its password may not be found.
         let p = reqwest::Proxy::all(url).map_err(|_| {
@@ -223,7 +269,7 @@ pub fn http_client(proxy: Option<&str>) -> Result<reqwest::Client, String> {
                 .to_string()
         })?;
         // Local servers (e.g. Ollama) are always reached directly.
-        builder = builder.proxy(p.no_proxy(reqwest::NoProxy::from_string("localhost,127.0.0.1,::1")));
+        builder = builder.proxy(p.no_proxy(reqwest::NoProxy::from_string("localhost,127.0.0.0/8,::1")));
     }
     builder.build().map_err(|e| {
         let msg = format!("Could not set up the network connection: {e}");

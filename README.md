@@ -68,17 +68,20 @@ run's `translator-windows-installer` artifact.
 
 - By default every engine uses the **Windows proxy settings** (Settings › Network & internet ›
   Proxy, the same ones browsers use) and the `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`
-  environment variables. A proxy set only through an automatic configuration (PAC) script
+  environment variables. They are read again for every translation, so turning a proxy
+  tool's system proxy (Clash, v2rayN…) on or off while the app is open applies to the next
+  translation. A proxy set only through an automatic configuration (PAC) script
   is not picked up: enter it under Settings › Network instead.
-- **Settings › Network › Proxy (optional)** overrides that for all engines. Local servers
-  (`localhost`, `127.0.0.1`, `::1`, e.g. Ollama) are always reached directly. Accepted:
+- Local servers (`localhost`, any `127.x.x.x` address, `::1`, e.g. Ollama) are always reached
+  directly, never through the Windows proxy or the manual one.
+- **Settings › Network › Proxy (optional)** overrides the Windows proxy for all engines. Accepted:
   `http://`, `https://` and `socks5://` URLs, e.g. `http://127.0.0.1:7890` or
   `socks5://user:password@10.0.0.1:1080`. Leave it empty to go back to the Windows settings. A proxy URL the app cannot use is refused when saving;
   percent-encode `/ ? # @` in a password (e.g. `%2F`).
 - The proxy is stored in `settings.json` in plain text, password included. Error messages
   never show the password.
 - When an engine cannot connect, the message names its URL and says "check your internet
-  connection or proxy (Settings › Network)". For a local server (`localhost`, `127.0.0.1`,
+  connection or proxy (Settings › Network)". For a local server (`localhost`, `127.x.x.x`,
   `[::1]`) it asks whether the server is running instead.
 
 ## Where settings and keys live
@@ -115,6 +118,8 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 8. Behind a proxy set in Windows settings, Google Translate (free) works with Settings ›
    Network › Proxy left empty. Entering the proxy there (e.g. `http://127.0.0.1:7890`)
    also works; a wrong port gives "check your internet connection or proxy".
+   Toggle your proxy tool's system proxy while the app is open; the next translation
+   follows it (with the proxy off and Google blocked, it fails; on again, it works).
 9. Switching back to the app (Alt+Tab or a click on the title bar) puts the cursor in the
    input without moving the selection. Ctrl+L empties it.
 10. A finished translation is on the clipboard and the Copy button shows "Copied"; turn

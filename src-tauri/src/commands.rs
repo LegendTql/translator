@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use futures::StreamExt;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
+use translator_core::engine::Route;
 use translator_core::run::{run_translation, Update};
 use translator_core::settings::is_valid_font_name;
 use translator_core::{
@@ -19,6 +20,8 @@ const CLAUDE_BASE_URL: &str = "https://api.anthropic.com";
 const GOOGLE_BASE_URL: &str = "https://translation.googleapis.com";
 const GOOGLE_FREE_BASE_URL: &str = "https://translate.googleapis.com";
 const DEEPSEEK_BASE_URL: &str = "https://api.deepseek.com/v1";
+/// DeepL picks its host from the key at request time; both hosts are cloud, so either routes alike.
+const DEEPL_BASE_URL: &str = "https://api.deepl.com";
 
 pub struct AppState {
     settings_path: PathBuf,
@@ -26,8 +29,8 @@ pub struct AppState {
     detector: RwLock<Detector>,
     jobs: Jobs,
     secrets: Arc<dyn SecretStore>,
-    /// Rebuilt when the proxy setting changes; engines take a clone per job.
-    client: RwLock<reqwest::Client>,
+    /// Builds the HTTP client for a route; tests replace it to see which clients a job gets.
+    connect: fn(&Route) -> Result<reqwest::Client, String>,
 }
 
 impl AppState {
@@ -36,20 +39,29 @@ impl AppState {
         let settings_path = config_dir.join("settings.json");
         let settings = load_settings(&settings_path);
         let detector = Detector::new(&settings.recognized_languages());
-        // A proxy that passes validation but does not build (e.g. a hand-edited file) must not
-        // stop the app from starting: fall back to the system proxy until it is fixed.
-        let client = http_client(settings.proxy()).unwrap_or_else(|e| {
-            eprintln!("{e}; using the system proxy instead");
-            http_client(None).expect("HTTP client without a manual proxy")
-        });
         Self {
             settings_path,
             settings: Mutex::new(settings),
             detector: RwLock::new(detector),
             jobs: Jobs::new(),
             secrets,
-            client: RwLock::new(client),
+            connect: Route::client,
         }
+    }
+
+    /// A new client for an engine at `base_url`, built per job: the system proxy is read when a
+    /// client is built, and proxy tools switch it while the app runs. Local servers go direct.
+    fn client_for(&self, settings: &Settings, base_url: &str) -> Result<reqwest::Client, String> {
+        let route = Route::for_engine(base_url, settings.proxy());
+        (self.connect)(&route).or_else(|e| match route {
+            // A proxy that passed validation but does not build (e.g. a hand-edited file) must not
+            // stop translations: fall back to the system proxy until it is fixed.
+            Route::Manual(_) => {
+                eprintln!("{e}; using the system proxy instead");
+                (self.connect)(&Route::System)
+            }
+            _ => Err(e),
+        })
     }
 
     fn has_key(&self, id: &str) -> bool {
@@ -118,11 +130,12 @@ fn engine_entries(s: &Settings) -> Vec<(String, String, bool)> {
     out
 }
 
+/// `client_for` gives the HTTP client for the engine's base URL.
 fn build_engine(
     s: &Settings,
     secrets: &dyn SecretStore,
     engine: &str,
-    client: &reqwest::Client,
+    client_for: &dyn Fn(&str) -> Result<reqwest::Client, String>,
 ) -> Result<Arc<dyn Translator>, String> {
     let id: EngineId = engine.parse()?;
     // Free Google is keyless: a failing credential store must not block it.
@@ -130,20 +143,19 @@ fn build_engine(
         EngineId::GoogleFree => None,
         _ => secrets.get(engine)?,
     };
-    let client = client.clone();
     Ok(match id {
         EngineId::Claude => Arc::new(ClaudeEngine {
             base_url: CLAUDE_BASE_URL.into(),
             model: s.claude_model.clone(),
             api_key,
-            client,
+            client: client_for(CLAUDE_BASE_URL)?,
         }),
         EngineId::DeepSeek => Arc::new(OpenAiEngine {
             name: "DeepSeek".into(),
             base_url: DEEPSEEK_BASE_URL.into(),
             model: s.deepseek_model.clone(),
             api_key,
-            client,
+            client: client_for(DEEPSEEK_BASE_URL)?,
         }),
         EngineId::OpenAi(pid) => {
             let p = s
@@ -156,33 +168,33 @@ fn build_engine(
                 base_url: p.base_url.clone(),
                 model: p.model.clone(),
                 api_key,
-                client,
+                client: client_for(&p.base_url)?,
             })
         }
         EngineId::Google => Arc::new(MtTranslator(GoogleEngine {
             base_url: GOOGLE_BASE_URL.into(),
             api_key,
-            client,
+            client: client_for(GOOGLE_BASE_URL)?,
         })),
         EngineId::GoogleFree => Arc::new(MtTranslator(GoogleFreeEngine {
             base_url: GOOGLE_FREE_BASE_URL.into(),
-            client,
+            client: client_for(GOOGLE_FREE_BASE_URL)?,
             retry_delay: translator_core::engine::google_free::RETRY_DELAY,
         })),
         EngineId::Deepl => Arc::new(MtTranslator(DeeplEngine {
             base_url_override: None,
             api_key,
-            client,
+            client: client_for(DEEPL_BASE_URL)?,
         })),
     })
 }
 
-/// Builds the engine for a new job. On failure the running job is cancelled too:
-/// its output belongs to an older request and must not keep streaming in.
+/// Builds the engine, with a new HTTP client, for a new job. On failure the running job is
+/// cancelled too: its output belongs to an older request and must not keep streaming in.
 fn engine_for_job(state: &AppState, engine: &str) -> Result<Arc<dyn Translator>, String> {
     let settings = state.settings.lock().unwrap();
-    let client = state.client.read().unwrap().clone();
-    build_engine(&settings, state.secrets.as_ref(), engine, &client)
+    let client_for = |base_url: &str| state.client_for(&settings, base_url);
+    build_engine(&settings, state.secrets.as_ref(), engine, &client_for)
         .inspect_err(|_| state.jobs.cancel_all())
 }
 
@@ -204,14 +216,14 @@ pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(
     apply_settings(&state, settings)
 }
 
-/// Validates, builds the HTTP client for the new proxy setting, then saves and applies.
-/// A proxy the client cannot use refuses the save, so a broken file is never written.
+/// Validates, checks that an HTTP client builds with the new proxy setting, then saves and
+/// applies. A proxy the client cannot use refuses the save, so a broken file is never written.
+/// Jobs build their own clients from the settings (`engine_for_job`).
 fn apply_settings(state: &AppState, settings: Settings) -> Result<(), String> {
     settings.validate().map_err(|e| e.to_string())?;
-    let client = http_client(settings.proxy())?;
+    http_client(settings.proxy())?;
     translator_core::save_settings(&state.settings_path, &settings).map_err(|e| e.to_string())?;
     *state.detector.write().unwrap() = Detector::new(&settings.recognized_languages());
-    *state.client.write().unwrap() = client;
     *state.settings.lock().unwrap() = settings;
     Ok(())
 }
@@ -355,7 +367,82 @@ pub fn set_last_engine(state: State<'_, AppState>, engine: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use translator_core::MemorySecrets;
+    use std::cell::RefCell;
+    use translator_core::{MemorySecrets, OpenAiProfile};
+
+    fn system_client(_: &str) -> Result<reqwest::Client, String> {
+        http_client(None)
+    }
+
+    thread_local! {
+        /// The routes `logging_connect` built clients for, on this test's thread.
+        static BUILT: RefCell<Vec<Route>> = const { RefCell::new(Vec::new()) };
+    }
+    fn logging_connect(route: &Route) -> Result<reqwest::Client, String> {
+        BUILT.with(|b| b.borrow_mut().push(route.clone()));
+        route.client()
+    }
+    fn take_built() -> Vec<Route> {
+        BUILT.with(|b| std::mem::take(&mut *b.borrow_mut()))
+    }
+    fn logging_state(settings: Settings) -> AppState {
+        let dir = std::env::temp_dir().join("translator-commands-test-missing");
+        let mut state = AppState::new(dir, Arc::new(MemorySecrets::default()));
+        state.connect = logging_connect;
+        *state.settings.lock().unwrap() = settings;
+        take_built();
+        state
+    }
+
+    #[test]
+    fn without_a_manual_proxy_every_job_gets_a_new_system_proxy_client() {
+        // Proxy tools switch the Windows proxy while the app runs; it is read when a client is
+        // built, so a client from startup (or from the previous job) would miss the switch.
+        let state = logging_state(Settings::default());
+        engine_for_job(&state, "google-free").unwrap();
+        engine_for_job(&state, "google-free").unwrap();
+        engine_for_job(&state, "claude").unwrap();
+        assert_eq!(take_built(), [Route::System, Route::System, Route::System]);
+    }
+
+    #[test]
+    fn local_profiles_get_a_direct_client_even_with_a_manual_proxy() {
+        let profile = |id: &str, base_url: &str| OpenAiProfile {
+            id: id.into(),
+            name: id.into(),
+            base_url: base_url.into(),
+            model: "m".into(),
+        };
+        let proxy = "http://127.0.0.1:8080";
+        let state = logging_state(Settings {
+            proxy_url: Some(proxy.into()),
+            openai_profiles: vec![
+                profile("ollama", "http://localhost:11434/v1"),
+                profile("lan", "http://127.0.0.2:1234/v1"),
+                profile("cloud", "https://api.example.com/v1"),
+            ],
+            ..Default::default()
+        });
+        for id in ["openai:ollama", "openai:lan"] {
+            engine_for_job(&state, id).unwrap();
+            assert_eq!(take_built(), [Route::Direct], "{id}");
+        }
+        engine_for_job(&state, "openai:cloud").unwrap();
+        engine_for_job(&state, "claude").unwrap();
+        assert_eq!(take_built(), [Route::Manual(proxy.into()), Route::Manual(proxy.into())]);
+        // Without the manual proxy, local servers still skip the system proxy.
+        state.settings.lock().unwrap().proxy_url = None;
+        engine_for_job(&state, "openai:lan").unwrap();
+        assert_eq!(take_built(), [Route::Direct]);
+    }
+
+    #[test]
+    fn a_manual_proxy_that_does_not_build_falls_back_to_the_system_proxy() {
+        // validate() accepts it (scheme and host look fine) but the client cannot use it.
+        let state = logging_state(Settings { proxy_url: Some("http://user:pa/ss@host:1".into()), ..Default::default() });
+        engine_for_job(&state, "google-free").unwrap();
+        assert_eq!(take_built(), [Route::Manual("http://user:pa/ss@host:1".into()), Route::System]);
+    }
 
     #[test]
     fn failed_engine_build_cancels_the_running_job() {
@@ -406,7 +493,7 @@ mod tests {
         assert_eq!(entries[0], ("google-free".to_string(), "Google Translate (free)".to_string(), false));
         assert!(entries.contains(&("google".to_string(), "Google Cloud".to_string(), true)));
         let secrets = MemorySecrets::default();
-        assert!(build_engine(&Settings::default(), &secrets, "google-free", &http_client(None).unwrap()).is_ok());
+        assert!(build_engine(&Settings::default(), &secrets, "google-free", &system_client).is_ok());
     }
 
     /// A Credential Manager that fails every call.
@@ -426,8 +513,8 @@ mod tests {
     #[test]
     fn free_google_does_not_read_the_secret_store() {
         let s = Settings::default();
-        assert!(build_engine(&s, &BrokenSecrets, "google-free", &http_client(None).unwrap()).is_ok());
-        assert!(build_engine(&s, &BrokenSecrets, "claude", &http_client(None).unwrap()).is_err());
+        assert!(build_engine(&s, &BrokenSecrets, "google-free", &system_client).is_ok());
+        assert!(build_engine(&s, &BrokenSecrets, "claude", &system_client).is_err());
     }
 
     #[test]

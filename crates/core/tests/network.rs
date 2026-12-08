@@ -1,6 +1,6 @@
 //! Proxy-aware HTTP client, unreachable wording and proxy credential redaction.
 
-use translator_core::engine::{is_local_url, redact_proxy, unreachable_message};
+use translator_core::engine::{direct_client, is_local_url, redact_proxy, unreachable_message, Route};
 use translator_core::{http_client, map_reqwest_error, EngineError};
 use wiremock::matchers::{header_exists, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -134,14 +134,26 @@ fn redact_proxy_hides_only_the_password() {
 
 #[test]
 fn is_local_url_matches_loopback_hosts_only() {
-    for u in ["http://localhost:11434/v1", "http://127.0.0.1:9", "http://[::1]:8080/v1", "http://LOCALHOST/v1"] {
+    for u in [
+        "http://localhost:11434/v1",
+        "http://127.0.0.1:9",
+        "http://[::1]:8080/v1",
+        "http://LOCALHOST/v1",
+        // All of 127.0.0.0/8 is loopback.
+        "http://127.0.0.2:11434/v1",
+        "http://127.255.255.254/v1",
+        "http://127.1.2.3:8080",
+    ] {
         assert!(is_local_url(u), "{u}");
     }
     for u in [
         "https://translate.googleapis.com",
         "https://api.deepseek.com/v1",
         "http://localhost.example.com",
+        "http://127.0.0.1.example.com",
+        "http://128.0.0.1",
         "http://192.168.1.5:8080",
+        "http://[::2]:8080",
         "not a url",
     ] {
         assert!(!is_local_url(u), "{u}");
@@ -185,4 +197,37 @@ async fn proxy_credentials_never_appear_in_engine_errors() {
     assert!(matches!(mapped, EngineError::Unreachable(_)), "{mapped:?}");
     assert!(!mapped.to_string().contains("s3cret"), "{mapped}");
     assert!(!format!("{mapped:?}").contains("s3cret"), "{mapped:?}");
+}
+
+#[test]
+fn local_servers_are_always_direct_and_cloud_engines_follow_the_proxy_setting() {
+    for local in ["http://localhost:11434/v1", "http://127.0.0.1:1234/v1", "http://127.0.0.2:8080/v1", "http://[::1]:8080/v1"] {
+        assert_eq!(Route::for_engine(local, None), Route::Direct, "{local}");
+        assert_eq!(Route::for_engine(local, Some("http://proxy:8080")), Route::Direct, "{local}");
+    }
+    let cloud = "https://translate.googleapis.com";
+    assert_eq!(Route::for_engine(cloud, None), Route::System);
+    assert_eq!(Route::for_engine(cloud, Some("socks5://127.0.0.1:1080")), Route::Manual("socks5://127.0.0.1:1080".into()));
+}
+
+#[test]
+fn every_route_builds_a_client() {
+    assert!(Route::Direct.client().is_ok());
+    assert!(Route::System.client().is_ok());
+    assert!(Route::Manual("http://127.0.0.1:8080".into()).client().is_ok());
+    let e = Route::Manual("http://user:s3cret@[bad".into()).client().unwrap_err();
+    assert!(e.starts_with("Proxy is not a valid URL"), "{e}");
+}
+
+#[tokio::test]
+async fn the_direct_client_reaches_local_servers_without_any_proxy() {
+    let local = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/x"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("direct"))
+        .mount(&local)
+        .await;
+    let port = local.address().port();
+    let body = direct_client().get(format!("http://127.0.0.1:{port}/x")).send().await.unwrap().text().await.unwrap();
+    assert_eq!(body, "direct");
 }
