@@ -240,17 +240,18 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
 
     const saveBtn = button("Save", () => void save().catch((err) => showError(String(err))), "primary");
     const cancelBtn = button("Cancel", () => close());
-    const panel = h("div", { className: "settings-panel", role: "dialog", ariaModal: "true", ariaLabel: "Settings" },
+    // A sheet: titled sections, each with its rows in an inset group.
+    const group = (title: string, ...kids: (Node | string)[]) =>
+      h("section", {}, h("h3", { textContent: title }), h("div", { className: "group" }, ...kids));
+    const panel = h("div", { className: "settings-panel sheet", role: "dialog", ariaModal: "true", ariaLabel: "Settings" },
       h("h2", { textContent: "Settings" }),
-      h("section", {}, h("h3", { textContent: "Pair rules" }), rulesBox, addRuleBtn),
-      h("section", {},
-        h("h3", { textContent: "Fallbacks" }),
+      group("Pair rules", rulesBox, h("div", { className: "row end" }, addRuleBtn)),
+      group("Fallbacks",
         h("p", { className: "help", textContent: "Used when there is no rule or the language isn't recognized. The second one is used when the text is already in the first one's language." }),
         field("First", select(targetOpts, rows.fallback_target, (v) => (rows.fallback_target = v))),
         field("Second", select(targetOpts, rows.fallback_target_alt, (v) => (rows.fallback_target_alt = v))),
       ),
-      h("section", {},
-        h("h3", { textContent: "Engines" }),
+      group("Engines",
         keyField("Claude API key", keys.claude),
         field("Claude model", text(rows.claude_model, (v) => (rows.claude_model = v))),
         keyField("DeepSeek API key", keys.deepseek),
@@ -259,14 +260,15 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
         keyField("DeepL API key", keys.deepl),
         h("h4", { textContent: "OpenAI-compatible profiles" }),
         profilesBox,
-        button("Add profile", () => {
-          rows.openai_profiles.push({ id: crypto.randomUUID(), name: "", base_url: "", model: "" });
-          drawProfiles();
-          drawDefault();
-        }),
+        h("div", { className: "row end" },
+          button("Add profile", () => {
+            rows.openai_profiles.push({ id: crypto.randomUUID(), name: "", base_url: "", model: "" });
+            drawProfiles();
+            drawDefault();
+          }),
+        ),
       ),
-      h("section", {},
-        h("h3", { textContent: "Behavior" }),
+      group("Behavior",
         field("Debounce (ms)", debounce),
         field("Default engine", defaultSelect),
       ),

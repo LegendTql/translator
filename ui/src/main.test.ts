@@ -21,7 +21,10 @@ const settingsDto = {
 vi.mock("./api", () => ({
   onTranslation: vi.fn(async () => () => {}),
   getSettings: vi.fn(async () => settingsDto),
-  listLanguages: vi.fn(async () => ({ sources: [{ code: "en", name: "English" }], targets: [{ tag: "zh-Hans", name: "Chinese (Simplified)", base: "zh" }] })),
+  listLanguages: vi.fn(async () => ({
+    sources: [{ code: "en", name: "English" }, { code: "zh", name: "Chinese" }],
+    targets: [{ tag: "zh-Hans", name: "Chinese (Simplified)", base: "zh" }, { tag: "en-US", name: "English (US)", base: "en" }],
+  })),
   listEngines: vi.fn(async () => [
     { id: "google-free", name: "Google Translate (free)", hasKey: false, needsKey: false },
     { id: "claude", name: "Claude", hasKey: true, needsKey: true },
@@ -42,7 +45,23 @@ const flush = async () => {
 
 let releaseSettings: () => void = () => {};
 
+const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const key = (k: string, init: KeyboardEventInit = {}) =>
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: k, ctrlKey: true, bubbles: true, cancelable: true, ...init }));
+// Replaces the input text the way a user would, then translates at once (Ctrl+Enter).
+async function typeAndTranslate(text: string): Promise<void> {
+  const input = byId<HTMLTextAreaElement>("input");
+  for (const v of ["", text]) {
+    input.value = v;
+    input.dispatchEvent(new Event("input"));
+  }
+  key("Enter");
+  await flush();
+}
+
 beforeAll(async () => {
+  // A stored share outside the allowed range is clamped when restored.
+  localStorage.setItem("translator.split", "90");
   document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.indexOf("<script"));
   // Hold startup inside its IPC round trips until the test has typed.
   vi.mocked(api.getSettings).mockImplementationOnce(
@@ -74,5 +93,87 @@ describe("main", () => {
       expect(ev.defaultPrevented, type).toBe(true);
       expect(api.openExternal, type).toHaveBeenCalledWith("https://example.com/");
     }
+  });
+
+  it("badge_shows_direction: a detected en → zh-Hans translation reads EN → 中文", () => {
+    const badge = byId("status");
+    expect(badge.textContent).toBe("EN → 中文");
+    expect(badge.hidden).toBe(false);
+    expect(badge.title).toBe("Detected: English → Chinese (Simplified)");
+    expect(badge.getAttribute("aria-label")).toBe("Detected: English → Chinese (Simplified)");
+  });
+
+  it("an undetermined source shows ? → EN", async () => {
+    vi.mocked(api.detect).mockResolvedValueOnce({ top: null, ranked: [] });
+    vi.mocked(api.resolve).mockResolvedValueOnce("en-US");
+    await typeAndTranslate("12345");
+    expect(byId("status").textContent).toBe("? → EN");
+    expect(byId("status").title).toBe("Language not recognized → English (US)");
+  });
+
+  it("a manual source is marked manual in the badge", async () => {
+    vi.mocked(api.detect).mockResolvedValueOnce({ top: "en", ranked: ["en", "zh"] });
+    await typeAndTranslate("Hello there");
+    expect(byId("status").textContent).toBe("EN → 中文");
+    expect(byId("status-hint").hidden).toBe(false);
+    vi.mocked(api.resolve).mockResolvedValueOnce("en-US");
+    key("l");
+    await flush();
+    expect(byId("status").textContent).toBe("中文 → EN · manual");
+    expect(byId("status").title).toBe("Chinese (manual) → English (US)");
+  });
+
+  it("the badge is hidden while there is no text", async () => {
+    const input = byId<HTMLTextAreaElement>("input");
+    input.value = "";
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    expect(byId("status").hidden).toBe(true);
+  });
+
+  it("the footer Rendered/Markdown toggle reflects the view in aria-pressed", () => {
+    const rendered = byId<HTMLButtonElement>("view-rendered");
+    const markdown = byId<HTMLButtonElement>("view-markdown");
+    expect(rendered.closest("footer")).not.toBeNull();
+    expect(markdown.closest("footer")).not.toBeNull();
+    expect(rendered.getAttribute("aria-pressed")).toBe("true");
+    expect(markdown.getAttribute("aria-pressed")).toBe("false");
+    markdown.click();
+    expect(rendered.getAttribute("aria-pressed")).toBe("false");
+    expect(markdown.getAttribute("aria-pressed")).toBe("true");
+    key("m");
+    expect(rendered.getAttribute("aria-pressed")).toBe("true");
+    expect(markdown.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("the splitter keeps the input share between 20% and 70% and persists it", () => {
+    const splitter = byId("splitter");
+    const stack = byId("stack");
+    // Restored from localStorage ("90") and clamped.
+    expect(splitter.getAttribute("aria-valuenow")).toBe("70");
+    expect(stack.style.getPropertyValue("--split")).toBe("70%");
+    stack.getBoundingClientRect = () => ({ top: 100, height: 1000, bottom: 1100, left: 0, right: 0, width: 0, x: 0, y: 100, toJSON() {} }) as DOMRect;
+    const drag = (clientY: number) => {
+      splitter.dispatchEvent(new MouseEvent("pointerdown", { clientY: 600, button: 0, bubbles: true }));
+      splitter.dispatchEvent(new MouseEvent("pointermove", { clientY, bubbles: true }));
+      splitter.dispatchEvent(new MouseEvent("pointerup", { clientY, bubbles: true }));
+    };
+    drag(150); // 5% → clamped to 20%
+    expect(splitter.getAttribute("aria-valuenow")).toBe("20");
+    expect(stack.style.getPropertyValue("--split")).toBe("20%");
+    expect(localStorage.getItem("translator.split")).toBe("20");
+    drag(1050); // 95% → clamped to 70%
+    expect(splitter.getAttribute("aria-valuenow")).toBe("70");
+    expect(localStorage.getItem("translator.split")).toBe("70");
+    drag(500); // 40%
+    expect(splitter.getAttribute("aria-valuenow")).toBe("40");
+    expect(localStorage.getItem("translator.split")).toBe("40");
+    // A move without a press doesn't resize.
+    splitter.dispatchEvent(new MouseEvent("pointermove", { clientY: 900, bubbles: true }));
+    expect(splitter.getAttribute("aria-valuenow")).toBe("40");
+    // Keyboard: arrows move by 5%, still clamped.
+    splitter.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(splitter.getAttribute("aria-valuenow")).toBe("45");
+    expect(localStorage.getItem("translator.split")).toBe("45");
   });
 });

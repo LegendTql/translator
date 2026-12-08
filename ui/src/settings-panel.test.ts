@@ -61,6 +61,19 @@ describe("settings panel", () => {
     await closed;
   });
 
+  it("renders as a sheet with grouped sections and Cancel/Save at the bottom", async () => {
+    const closed = openSettings();
+    await tick();
+    const sheet = document.body.querySelector(".overlay > .settings-panel.sheet")!;
+    expect(sheet).not.toBeNull();
+    const titles = [...sheet.querySelectorAll("section > h3")].map((h) => h.textContent);
+    expect(titles).toEqual(["Pair rules", "Fallbacks", "Engines", "Behavior"]);
+    for (const section of sheet.querySelectorAll("section")) expect(section.querySelector(":scope > .group"), section.textContent!).not.toBeNull();
+    expect([...sheet.querySelectorAll(":scope > .actions button")].map((b) => b.textContent)).toEqual(["Cancel", "Save"]);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await closed;
+  });
+
   it("Esc closes the overlay and resolves", async () => {
     const closed = openSettings();
     await tick();

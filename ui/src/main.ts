@@ -1,4 +1,9 @@
 // Wiring: holds the state, runs effects, renders, handles shortcuts. Logic lives in state.ts / render.ts.
+// Fonts are bundled (CSP is default-src 'self'), never fetched.
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/500.css";
+import "@fontsource/inter/600.css";
+import "@fontsource/jetbrains-mono/400.css";
 import * as api from "./api";
 import { copyPayloads, renderMarkdown } from "./render";
 import { isSettingsOpen, openSettings } from "./settings-view";
@@ -23,6 +28,8 @@ const el = {
   error: $<HTMLDivElement>("error"),
   truncated: $<HTMLDivElement>("truncated"),
   notices: $<HTMLUListElement>("notices"),
+  stack: $<HTMLElement>("stack"),
+  splitter: $<HTMLDivElement>("splitter"),
 };
 
 let state: State = initial([], "");
@@ -75,10 +82,37 @@ function run(fx: Effect): void {
 const langName = (code: string) => langs.sources.find((l) => l.code === code)?.name ?? code;
 const targetName = (tag: string) => langs.targets.find((t) => t.tag === tag)?.name ?? tag;
 
+// Short badge labels by base language; others show their code.
+const SHORT: Record<string, string> = { en: "EN", zh: "中文" };
+const short = (base: string) => SHORT[base] ?? base.toUpperCase();
+
+/** The pill text, e.g. "EN → 中文", "中文 → EN · manual" or "? → EN". Empty when statusText is. */
+function badgeText(): string {
+  if (state.target === null) return "";
+  const target = short(langs.targets.find((t) => t.tag === state.target)?.base ?? state.target.split("-")[0]);
+  const manual = state.sourceManual && state.source?.kind === "lang" ? state.source.lang : null;
+  const from = manual ?? state.detection?.top;
+  return `${from ? short(from) : "?"} → ${target}${manual ? " · manual" : ""}`;
+}
+
+/** The muted line next to the badge: how the source was found, the Ctrl+L hint and progress. */
+function hintText(status: string): string {
+  if (status === "") return "";
+  const parts: string[] = [];
+  if (!state.sourceManual) parts.push(state.detection?.top ? "auto-detected" : "not recognized");
+  if ((state.detection?.ranked.length ?? 0) >= 2) parts.push("Ctrl+L to switch");
+  if (state.busy) parts.push("translating…");
+  return parts.join(" · ");
+}
+
 function render(): void {
   const status = statusText(state, { lang: langName, target: targetName });
-  el.status.textContent = status + (state.busy ? " · translating…" : "");
-  el.hint.hidden = status === "" || (state.detection?.ranked.length ?? 0) < 2;
+  el.status.hidden = status === "";
+  el.status.textContent = status === "" ? "" : badgeText();
+  el.status.title = status;
+  el.status.setAttribute("aria-label", status);
+  el.hint.textContent = hintText(status);
+  el.hint.hidden = el.hint.textContent === "";
   el.target.value = state.target ?? "";
   el.engine.value = state.engine;
   el.viewRendered.setAttribute("aria-pressed", String(state.view === "rendered"));
@@ -124,6 +158,67 @@ function renderOutput(): void {
   } else {
     el.output.innerHTML = renderMarkdown(state.output);
   }
+}
+
+// ---- Splitter: the input's share of the stack, kept in localStorage ----
+
+const SPLIT_KEY = "translator.split";
+const SPLIT_MIN = 20;
+const SPLIT_MAX = 70;
+const SPLIT_DEFAULT = 35;
+const SPLIT_STEP = 5;
+
+function setSplit(pct: number, persist: boolean): void {
+  const v = Math.round(Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, Number.isFinite(pct) ? pct : SPLIT_DEFAULT)));
+  el.stack.style.setProperty("--split", `${v}%`);
+  el.splitter.setAttribute("aria-valuenow", String(v));
+  if (!persist) return;
+  try {
+    localStorage.setItem(SPLIT_KEY, String(v));
+  } catch (err) {
+    console.error("saving the split failed:", err);
+  }
+}
+
+function restoreSplit(): void {
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(SPLIT_KEY);
+  } catch {
+    // Storage unavailable: use the default.
+  }
+  setSplit(stored === null ? SPLIT_DEFAULT : Number(stored), false);
+}
+
+function wireSplitter(): void {
+  const s = el.splitter;
+  let dragging = false;
+  const share = (clientY: number) => {
+    const r = el.stack.getBoundingClientRect();
+    return r.height > 0 ? ((clientY - r.top) / r.height) * 100 : SPLIT_DEFAULT;
+  };
+  s.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    dragging = true;
+    s.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  });
+  s.addEventListener("pointermove", (e) => {
+    if (dragging) setSplit(share(e.clientY), false);
+  });
+  const end = (e: PointerEvent) => {
+    if (!dragging) return;
+    dragging = false;
+    setSplit(share(e.clientY), true);
+  };
+  s.addEventListener("pointerup", end);
+  s.addEventListener("pointercancel", end);
+  s.addEventListener("keydown", (e) => {
+    const d = { ArrowUp: -SPLIT_STEP, ArrowDown: SPLIT_STEP }[e.key];
+    if (d === undefined) return;
+    e.preventDefault();
+    setSplit(Number(s.getAttribute("aria-valuenow")) + d, true);
+  });
 }
 
 // ---- Actions ----
@@ -172,6 +267,8 @@ function onKey(e: KeyboardEvent): void {
 }
 
 function wire(): void {
+  restoreSplit();
+  wireSplitter();
   // `replacedAll` must be read before the edit: does the selection cover the whole non-empty value?
   let replacedAll = false;
   el.input.addEventListener("beforeinput", () => {
