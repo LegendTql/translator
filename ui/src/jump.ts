@@ -272,10 +272,18 @@ export function attachJump(deps: JumpDeps): Jump {
     timer = setTimeout(fromInput, JUMP_DEBOUNCE_MS);
   };
   const onInputClick = () => schedule();
-  // Selecting (mouse drag, Shift+arrows); a collapsed caret moving while typing is not a jump.
+  // Selecting (mouse drag, Shift+arrows); a collapsed caret moving while typing is not a jump. Only a selection
+  // that changed: the engine also fires selectionchange when focus returns to the input (window activation).
+  let seen = [input.selectionStart, input.selectionEnd];
   const onSelection = () => {
-    if (doc.activeElement === input && input.selectionStart !== input.selectionEnd) schedule();
+    const { selectionStart: start, selectionEnd: end } = input;
+    const changed = start !== seen[0] || end !== seen[1];
+    seen = [start, end];
+    if (changed && doc.activeElement === input && start !== end) schedule();
   };
+  // A press in the output may start a selection: drop the output highlight first, so the selected (and
+  // copied) markup never carries it. The click that may follow reads the caret from the merged text.
+  const onOutputPress = () => clearOutput();
   const onEdit = () => {
     clearTimeout(timer);
     clear();
@@ -288,6 +296,7 @@ export function attachJump(deps: JumpDeps): Jump {
   const resize = typeof ResizeObserver === "function" ? new ResizeObserver(syncMirror) : null;
 
   output.addEventListener("click", onOutputClick);
+  output.addEventListener("pointerdown", onOutputPress);
   input.addEventListener("click", onInputClick);
   input.addEventListener("input", onEdit);
   input.addEventListener("scroll", syncMirror);
@@ -305,6 +314,7 @@ export function attachJump(deps: JumpDeps): Jump {
     detach() {
       clearTimeout(timer);
       output.removeEventListener("click", onOutputClick);
+      output.removeEventListener("pointerdown", onOutputPress);
       input.removeEventListener("click", onInputClick);
       input.removeEventListener("input", onEdit);
       input.removeEventListener("scroll", syncMirror);

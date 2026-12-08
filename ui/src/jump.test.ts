@@ -229,6 +229,35 @@ describe("input → output", () => {
     expect(highlighted()).toBe("Weiter.");
   });
 
+  it("pressing in the output clears its highlight before a selection starts, so a copy never carries it", () => {
+    selectInput(1);
+    expect(highlighted()).toBe("Erster Satz.");
+    const before = output.innerHTML;
+    textNode("Zweiter").parentElement!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+    expect(output.querySelector("span.jump")).toBeNull();
+    // The text nodes are merged again: the DOM is as rendered.
+    expect(output.innerHTML).not.toBe(before);
+    expect(textNode("Erster").data).toBe("Erster Satz. Zweiter Satz.");
+    // The following click still jumps.
+    clickOutput("Zweiter");
+    expect(mark()).toBe("Second sentence here.");
+  });
+
+  it("a selectionchange that leaves the input selection as it was (window activation) is not a jump", () => {
+    selectInput(0, 5, "selectionchange");
+    expect(highlighted()).toBe("Erster Satz.");
+    jump.clear();
+    // Focus comes back to the input with the same selection: the engine fires selectionchange again.
+    input.blur();
+    input.focus();
+    document.dispatchEvent(new Event("selectionchange"));
+    vi.advanceTimersByTime(JUMP_DEBOUNCE_MS);
+    expect(highlighted()).toBe("");
+    // A changed selection jumps.
+    selectInput(21, 30, "selectionchange");
+    expect(highlighted()).toBe("Zweiter Satz.");
+  });
+
   it("selecting all (a replace-all paste) is not a jump", () => {
     selectInput(0, IN.length, "selectionchange");
     expect(highlighted()).toBe("");
