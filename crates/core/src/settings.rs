@@ -118,18 +118,28 @@ impl Settings {
 /// Loads settings; never fails. A missing file gives defaults; an unreadable,
 /// invalid or newer-version file is copied to `<path>.bad` and defaults are returned.
 pub fn load(path: &Path) -> Settings {
-    let Ok(text) = std::fs::read(path) else {
-        return Settings::default();
+    let text = match std::fs::read(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Settings::default(),
+        Err(_) => {
+            // Best effort: keep a copy before a later save replaces the file.
+            let _ = std::fs::copy(path, bad_path(path));
+            return Settings::default();
+        }
     };
     match serde_json::from_slice::<Settings>(&text) {
         Ok(s) if s.version == CURRENT_VERSION && s.validate().is_ok() => s,
         _ => {
-            let mut bad = path.as_os_str().to_owned();
-            bad.push(".bad");
-            let _ = std::fs::write(bad, &text);
+            let _ = std::fs::write(bad_path(path), &text);
             Settings::default()
         }
     }
+}
+
+fn bad_path(path: &Path) -> std::ffi::OsString {
+    let mut bad = path.as_os_str().to_owned();
+    bad.push(".bad");
+    bad
 }
 
 pub fn save(path: &Path, s: &Settings) -> Result<(), SettingsError> {

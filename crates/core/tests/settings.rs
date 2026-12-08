@@ -152,3 +152,20 @@ fn bad_backup_overwrites_older_bad() {
     load(&p);
     assert_eq!(std::fs::read_to_string(dir.path().join("settings.json.bad")).unwrap(), "new garbage");
 }
+
+#[test]
+fn unreadable_path_gives_defaults_without_panicking() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("settings.json");
+    std::fs::create_dir(&p).unwrap();
+    assert_eq!(load(&p), Settings::default());
+    // The copy to `.bad` fails for a directory; nothing is written in its place.
+    assert!(!dir.path().join("settings.json.bad").exists());
+}
+
+#[test]
+fn missing_file_writes_no_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    load(&dir.path().join("settings.json"));
+    assert!(!dir.path().join("settings.json.bad").exists());
+}
