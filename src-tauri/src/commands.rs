@@ -146,6 +146,14 @@ fn build_engine(
     })
 }
 
+/// Builds the engine for a new job. On failure the running job is cancelled too:
+/// its output belongs to an older request and must not keep streaming in.
+fn engine_for_job(state: &AppState, engine: &str) -> Result<Arc<dyn Translator>, String> {
+    let settings = state.settings.lock().unwrap();
+    build_engine(&settings, state.secrets.as_ref(), engine, &state.client)
+        .inspect_err(|_| state.jobs.cancel_all())
+}
+
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> SettingsDto {
     let settings = state.settings.lock().unwrap().clone();
@@ -239,10 +247,7 @@ pub fn translate(
     source: SourceChoice,
     target: TargetLang,
 ) -> Result<(), String> {
-    let engine = {
-        let settings = state.settings.lock().unwrap();
-        build_engine(&settings, state.secrets.as_ref(), &engine, &state.client)?
-    };
+    let engine = engine_for_job(&state, &engine)?;
     let cancel = state.jobs.start(seq);
     let req = TranslateRequest {
         text,
@@ -272,5 +277,29 @@ pub fn set_last_engine(state: State<'_, AppState>, engine: String) {
     settings.last_engine = Some(engine);
     if let Err(e) = translator_core::save_settings(&state.settings_path, &settings) {
         eprintln!("failed to save last engine: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use translator_core::MemorySecrets;
+
+    #[test]
+    fn failed_engine_build_cancels_the_running_job() {
+        let dir = std::env::temp_dir().join("translator-commands-test-missing");
+        let state = AppState::new(dir, Arc::new(MemorySecrets::default()));
+        let running = state.jobs.start(1);
+        assert!(engine_for_job(&state, "openai:gone").is_err());
+        assert!(running.is_cancelled());
+    }
+
+    #[test]
+    fn successful_engine_build_leaves_the_job_to_start() {
+        let dir = std::env::temp_dir().join("translator-commands-test-missing");
+        let state = AppState::new(dir, Arc::new(MemorySecrets::default()));
+        let running = state.jobs.start(1);
+        assert!(engine_for_job(&state, "claude").is_ok());
+        assert!(!running.is_cancelled());
     }
 }
