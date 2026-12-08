@@ -155,7 +155,8 @@ async fn openai_streams_text_without_key() {
     assert_eq!(body["model"], "m1");
     assert_eq!(body["stream"], true);
     assert_eq!(body["temperature"], 0.2);
-    assert_eq!(body["max_tokens"], 8192);
+    // Reasoning models reject `max_tokens`; finish_reason "length" still flags truncation.
+    assert!(body.get("max_tokens").is_none(), "{body}");
     assert_eq!(body["messages"][0]["role"], "system");
     assert_eq!(body["messages"][1]["role"], "user");
     assert_eq!(body["messages"][1]["content"], "hello");
@@ -173,6 +174,39 @@ async fn openai_sends_bearer_when_key_present() {
         .await;
     let (chunks, _) = collect(&openai(&server.uri(), Some("sk-1")), "x").await;
     assert_eq!(chunks.len(), 2);
+}
+
+#[tokio::test]
+async fn openai_retries_without_temperature_when_rejected() {
+    let server = MockServer::start().await;
+    let rejected = r#"{"error":{"message":"Unsupported value: 'temperature' does not support 0.2 with this model. Only the default (1) value is supported."}}"#;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(400).set_body_string(rejected))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST")).respond_with(sse(OPENAI_OK)).mount(&server).await;
+    let (chunks, err) = collect(&openai(&server.uri(), None), "x").await;
+    assert_eq!((chunks, err), (vec![t("你"), t("好")], None));
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(reqs.len(), 2);
+    let first: serde_json::Value = serde_json::from_slice(&reqs[0].body).unwrap();
+    let second: serde_json::Value = serde_json::from_slice(&reqs[1].body).unwrap();
+    assert_eq!(first["temperature"], 0.2);
+    assert!(second.get("temperature").is_none(), "{second}");
+    assert_eq!(second["messages"], first["messages"]);
+}
+
+#[tokio::test]
+async fn openai_other_400_is_not_retried() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(400).set_body_string(r#"{"error":{"message":"model not found"}}"#))
+        .mount(&server)
+        .await;
+    let r = openai(&server.uri(), None).translate(req("x")).await;
+    assert!(matches!(r, Err(EngineError::Api(ref n, ref m)) if n == "Local" && m == "model not found"));
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
 
 #[tokio::test]

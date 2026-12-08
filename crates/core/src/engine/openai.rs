@@ -5,8 +5,8 @@ use serde_json::{json, Value};
 
 use super::sse::{chunk_stream, Step};
 use super::{
-    check_input, map_http_status, map_reqwest_error, system_prompt, Chunk, ChunkStream,
-    EngineError, TranslateRequest, Translator,
+    body_message, check_input, map_http_status, map_reqwest_error, system_prompt, Chunk,
+    ChunkStream, EngineError, TranslateRequest, Translator,
 };
 
 pub struct OpenAiEngine {
@@ -15,6 +15,20 @@ pub struct OpenAiEngine {
     pub model: String,
     pub api_key: Option<String>,
     pub client: reqwest::Client,
+}
+
+impl OpenAiEngine {
+    async fn post(&self, body: &Value) -> Result<reqwest::Response, EngineError> {
+        let url = format!("{}/chat/completions", self.base_url.trim_end_matches('/'));
+        let mut builder = self.client.post(url).json(body);
+        if let Some(key) = self.api_key.as_deref().filter(|k| !k.is_empty()) {
+            builder = builder.bearer_auth(key);
+        }
+        builder
+            .send()
+            .await
+            .map_err(|e| map_reqwest_error(&self.name, &self.base_url, &e))
+    }
 }
 
 #[async_trait]
@@ -29,25 +43,26 @@ impl Translator for OpenAiEngine {
 
     async fn translate(&self, req: TranslateRequest) -> Result<ChunkStream, EngineError> {
         check_input(&req.text)?;
-        let body = json!({
+        // No `max_tokens`: reasoning models reject it; finish_reason "length" still flags truncation.
+        let mut body = json!({
             "model": self.model,
             "stream": true,
             "temperature": 0.2,
-            "max_tokens": 8192,
             "messages": [
                 { "role": "system", "content": system_prompt(req.source, req.target) },
                 { "role": "user", "content": req.text },
             ],
         });
-        let url = format!("{}/chat/completions", self.base_url.trim_end_matches('/'));
-        let mut builder = self.client.post(url).json(&body);
-        if let Some(key) = self.api_key.as_deref().filter(|k| !k.is_empty()) {
-            builder = builder.bearer_auth(key);
+        let mut resp = self.post(&body).await?;
+        if resp.status().as_u16() == 400 {
+            let text = resp.text().await.unwrap_or_default();
+            // Some models (e.g. OpenAI reasoning models) only accept the default temperature.
+            if !body_message(&text).to_lowercase().contains("temperature") {
+                return Err(map_http_status(&self.name, 400, &text));
+            }
+            body.as_object_mut().expect("object").remove("temperature");
+            resp = self.post(&body).await?;
         }
-        let resp = builder
-            .send()
-            .await
-            .map_err(|e| map_reqwest_error(&self.name, &self.base_url, &e))?;
         let status = resp.status();
         if !status.is_success() {
             let text = resp.text().await.unwrap_or_default();
