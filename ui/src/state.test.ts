@@ -1,0 +1,249 @@
+import { describe, expect, it } from "vitest";
+import { initial, statusText, update, type Effect, type Event, type State } from "./state";
+
+const names = {
+  lang: (c: string) => ({ en: "English", zh: "Chinese" })[c] ?? c,
+  target: (t: string) => ({ "zh-Hans": "Chinese (Simplified)", "en-US": "English (US)" })[t] ?? t,
+};
+const det = (top: string | null, ranked: string[] = top ? [top] : []) => ({ top, ranked });
+
+function run(s: State, ...evs: Event[]): [State, Effect[]] {
+  let fx: Effect[] = [];
+  for (const e of evs) [s, fx] = update(s, e);
+  return [s, fx];
+}
+const types = (fx: Effect[]) => fx.map((f) => f.type);
+const base = () => initial(["claude", "google", "deepl"], "claude");
+const input = (text: string, replacedAll = false): Event => ({ type: "input", text, replacedAll });
+
+/** Drive to a state where a translation of "hello" (en -> zh-Hans) is in flight. */
+function inFlight(): State {
+  return run(base(), input("hello"), { type: "debounceFired" },
+    { type: "detected", detection: det("en", ["en", "zh"]) }, { type: "resolved", target: "zh-Hans" })[0];
+}
+const finished = (s: State) => run(s, { type: "translation", seq: s.seq, update: { kind: "done" } })[0];
+
+describe("state", () => {
+  it("initial state", () => {
+    const s = base();
+    expect(s).toMatchObject({ text: "", seq: 0, busy: false, view: "rendered", engine: "claude", lastOk: null });
+  });
+
+  it("input schedules debounce", () => {
+    const [s, fx] = update(base(), input("hi"));
+    expect(s.text).toBe("hi");
+    expect(fx).toEqual([{ type: "scheduleDebounce" }]);
+  });
+
+  it("blank_input_clears_and_cancels", () => {
+    let s = inFlight();
+    s = run(s, { type: "translation", seq: s.seq, update: { kind: "chunk", text: "x" } },
+      { type: "translation", seq: s.seq, update: { kind: "notice", text: "n" } })[0];
+    const [n, fx] = update(s, input("  \n"));
+    expect(n).toMatchObject({ output: "", notices: [], error: null, busy: false, truncated: false });
+    expect(types(fx)).toEqual(["cancel", "cancelDebounce"]);
+  });
+
+  it("blank_does_not_mutate_input_state", () => {
+    const s = inFlight();
+    const copy = structuredClone(s);
+    update(s, input(""));
+    expect(s).toEqual(copy);
+  });
+
+  it("debounce_fired_detects", () => {
+    const [, fx] = run(base(), input("hello"), { type: "debounceFired" });
+    expect(fx).toEqual([{ type: "detect", text: "hello" }]);
+  });
+
+  it("debounce_on_blank_is_noop", () => {
+    expect(update(base(), { type: "debounceFired" })[1]).toEqual([]);
+  });
+
+  it("translate_now_cancels_debounce_and_detects", () => {
+    const [, fx] = run(base(), input("hello"), { type: "translateNow" });
+    expect(fx).toEqual([{ type: "cancelDebounce" }, { type: "detect", text: "hello" }]);
+  });
+
+  it("detected_sets_source_and_resolves", () => {
+    const [s, fx] = run(base(), input("hello"), { type: "debounceFired" }, { type: "detected", detection: det("en", ["en", "zh"]) });
+    expect(s.source).toEqual({ kind: "lang", lang: "en" });
+    expect(fx).toEqual([{ type: "resolve", source: { kind: "lang", lang: "en" } }]);
+  });
+
+  it("detected_null_top_means_auto", () => {
+    const [s, fx] = run(base(), input("???"), { type: "detected", detection: det(null) });
+    expect(s.source).toEqual({ kind: "auto" });
+    expect(fx).toEqual([{ type: "resolve", source: { kind: "auto" } }]);
+  });
+
+  it("resolved_translates_with_incremented_seq", () => {
+    const s0 = run(base(), input("hello"), { type: "detected", detection: det("en") })[0];
+    const [s, fx] = update(s0, { type: "resolved", target: "zh-Hans" });
+    expect(s).toMatchObject({ seq: 1, busy: true, target: "zh-Hans", output: "" });
+    expect(fx).toEqual([{ type: "translate", seq: 1, text: "hello", source: { kind: "lang", lang: "en" }, target: "zh-Hans", engine: "claude" }]);
+  });
+
+  it("starting_translate_clears_previous_result", () => {
+    let s = inFlight();
+    s = run(s, { type: "translation", seq: s.seq, update: { kind: "chunk", text: "你好" } },
+      { type: "translation", seq: s.seq, update: { kind: "truncated" } },
+      { type: "translation", seq: s.seq, update: { kind: "error", message: "boom" } })[0];
+    const [n] = update(s, { type: "pickTarget", target: "en-US" });
+    expect(n).toMatchObject({ output: "", truncated: false, notices: [], error: null, busy: true, seq: s.seq + 1 });
+  });
+
+  it("source_manual_skips_detect", () => {
+    const s = run(base(), input("hello"), { type: "detected", detection: det("en", ["en", "zh"]) }, { type: "cycleSource" })[0];
+    const [, fx] = update(s, { type: "debounceFired" });
+    expect(fx).toEqual([{ type: "resolve", source: { kind: "lang", lang: "zh" } }]);
+  });
+
+  it("both_manual_goes_straight_to_translate", () => {
+    const s = run(base(), input("hello"), { type: "detected", detection: det("en", ["en", "zh"]) },
+      { type: "cycleSource" }, { type: "pickTarget", target: "en-US" })[0];
+    const [, fx] = update(s, { type: "translateNow" });
+    expect(types(fx)).toEqual(["cancelDebounce", "translate"]);
+  });
+
+  it("target_manual_skips_resolve_after_detect", () => {
+    const s0 = run(base(), input("hello"), { type: "pickTarget", target: "en-US" }, { type: "translation", seq: 1, update: { kind: "done" } })[0];
+    const [, fx] = update({ ...s0, lastOk: null }, { type: "detected", detection: det("en") });
+    expect(types(fx)).toEqual(["translate"]);
+  });
+
+  it("cycle_from_auto_starts_at_ranked_0", () => {
+    const s0 = run(base(), input("hello"), { type: "detected", detection: det("en", ["en", "zh"]) })[0];
+    expect(s0.source).toEqual({ kind: "lang", lang: "en" });
+    const auto = { ...s0, source: { kind: "auto" } as const };
+    const [s, fx] = update(auto, { type: "cycleSource" });
+    expect(s.source).toEqual({ kind: "lang", lang: "en" });
+    expect(s.sourceManual).toBe(true);
+    expect(fx).toEqual([{ type: "resolve", source: { kind: "lang", lang: "en" } }]);
+  });
+
+  it("cycle_source_advances_and_wraps", () => {
+    let s = run(base(), input("hello"), { type: "detected", detection: det("en", ["en", "zh"]) })[0];
+    s = update(s, { type: "cycleSource" })[0];
+    expect(s.source).toEqual({ kind: "lang", lang: "zh" });
+    s = update(s, { type: "cycleSource" })[0];
+    expect(s.source).toEqual({ kind: "lang", lang: "en" });
+  });
+
+  it("cycle_source_without_ranked_is_noop", () => {
+    const s = run(base(), input("hello"))[0];
+    expect(update(s, { type: "cycleSource" })).toEqual([s, []]);
+  });
+
+  it("pick_target_sets_manual_and_translates", () => {
+    const [s, fx] = run(base(), input("hello"), { type: "pickTarget", target: "en-GB" });
+    expect(s).toMatchObject({ target: "en-GB", targetManual: true });
+    expect(types(fx)).toEqual(["translate"]);
+  });
+
+  it("manual_override_survives_edits_but_not_replace_all", () => {
+    let s = run(base(), input("hello"), { type: "pickTarget", target: "en-GB" }, { type: "cycleSource" })[0];
+    s = update(s, input("hello world"))[0];
+    expect(s.targetManual).toBe(true);
+    s = update({ ...s, sourceManual: true }, input("hello there"))[0];
+    expect(s.sourceManual).toBe(true);
+    s = update(s, input("replaced", true))[0];
+    expect(s).toMatchObject({ sourceManual: false, targetManual: false });
+  });
+
+  it("blank_resets_manual_flags", () => {
+    const s0 = run(base(), input("hello"), { type: "pickTarget", target: "en-GB" })[0];
+    expect(update(s0, input(""))[0]).toMatchObject({ sourceManual: false, targetManual: false });
+  });
+
+  it("stale_updates_ignored", () => {
+    const s = inFlight();
+    const [n, fx] = update(s, { type: "translation", seq: s.seq - 1, update: { kind: "chunk", text: "old" } });
+    expect(n).toEqual(s);
+    expect(fx).toEqual([]);
+  });
+
+  it("chunks_append_and_flags_recorded", () => {
+    let s = inFlight();
+    s = run(s, { type: "translation", seq: s.seq, update: { kind: "chunk", text: "你" } },
+      { type: "translation", seq: s.seq, update: { kind: "chunk", text: "好" } },
+      { type: "translation", seq: s.seq, update: { kind: "truncated" } },
+      { type: "translation", seq: s.seq, update: { kind: "notice", text: "careful" } })[0];
+    expect(s).toMatchObject({ output: "你好", truncated: true, notices: ["careful"], busy: true });
+  });
+
+  it("done_sets_last_ok_and_not_busy", () => {
+    const s = finished(inFlight());
+    expect(s.busy).toBe(false);
+    expect(s.lastOk).toEqual({ text: "hello", source: "en", target: "zh-Hans", engine: "claude" });
+  });
+
+  it("error_after_chunks_keeps_partial_output", () => {
+    let s = inFlight();
+    s = run(s, { type: "translation", seq: s.seq, update: { kind: "chunk", text: "你" } },
+      { type: "translation", seq: s.seq, update: { kind: "error", message: "boom" } })[0];
+    expect(s).toMatchObject({ output: "你", error: "boom", busy: false });
+  });
+
+  it("identical_request_not_resent", () => {
+    const s = finished(inFlight());
+    const [n, fx] = update(s, { type: "translateNow" });
+    expect(fx.some((f) => f.type === "translate")).toBe(false);
+    const [, fx2] = run(n, { type: "detected", detection: det("en") }, { type: "resolved", target: "zh-Hans" });
+    expect(fx2).toEqual([]);
+  });
+
+  it("identical_after_error_is_resent", () => {
+    let s = finished(inFlight());
+    s = update(s, { type: "pickTarget", target: "en-US" })[0];
+    s = update(s, { type: "translation", seq: s.seq, update: { kind: "error", message: "x" } })[0];
+    const [, fx] = update(s, { type: "pickTarget", target: "en-US" });
+    expect(types(fx)).toEqual(["translate"]);
+  });
+
+  it("changed_engine_is_resent_after_ok", () => {
+    const [, fx] = update(finished(inFlight()), { type: "pickEngine", engine: "google" });
+    expect(types(fx)).toEqual(["saveLastEngine", "translate"]);
+  });
+
+  it("cycle_engine_wraps_saves_and_retranslates", () => {
+    let s = finished(inFlight());
+    let fx: Effect[];
+    [s, fx] = update(s, { type: "cycleEngine" });
+    expect(s.engine).toBe("google");
+    expect(fx[0]).toEqual({ type: "saveLastEngine", engine: "google" });
+    expect(fx[1]).toMatchObject({ type: "translate", engine: "google" });
+    s = update(s, { type: "cycleEngine" })[0];
+    s = update(s, { type: "cycleEngine" })[0];
+    expect(s.engine).toBe("claude");
+  });
+
+  it("cycle_engine_with_no_engines_is_noop", () => {
+    const s = initial([], "");
+    expect(update(s, { type: "cycleEngine" })).toEqual([s, []]);
+  });
+
+  it("toggle_view", () => {
+    const s = update(base(), { type: "toggleView" })[0];
+    expect(s.view).toBe("markdown");
+    expect(update(s, { type: "toggleView" })[0].view).toBe("rendered");
+  });
+
+  it("update_does_not_mutate_input", () => {
+    const s = inFlight();
+    const copy = structuredClone(s);
+    update(s, { type: "translation", seq: s.seq, update: { kind: "chunk", text: "x" } });
+    update(s, { type: "cycleEngine" });
+    expect(s).toEqual(copy);
+  });
+
+  it("status_text", () => {
+    const detected = run(base(), input("hello"), { type: "detected", detection: det("en", ["en", "zh"]) }, { type: "resolved", target: "zh-Hans" })[0];
+    expect(statusText(detected, names)).toBe("Detected: English → Chinese (Simplified)");
+    const manual = run(detected, { type: "cycleSource" }, { type: "resolved", target: "en-US" })[0];
+    expect(statusText(manual, names)).toBe("Chinese (manual) → English (US)");
+    const unknown = run(base(), input("???"), { type: "detected", detection: det(null) }, { type: "resolved", target: "en-US" })[0];
+    expect(statusText(unknown, names)).toBe("Language not recognized → English (US)");
+    expect(statusText(base(), names)).toBe("");
+  });
+});
