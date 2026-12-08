@@ -68,6 +68,25 @@ run's `translator-windows-installer` artifact.
   text — not secure; the app prints a warning at startup.
 - **Window size and position:** saved by the window-state plugin in the app config dir.
 
+## Windows acceptance checklist
+
+Run by hand on the installer from the CI run. The window itself cannot be checked on
+the Linux dev server (no display), so this list is the only UI acceptance test.
+
+1. Fresh install: the input is focused and the engine setup hint is shown.
+2. Add a key in Settings, then paste an English code-agent Markdown answer. It becomes
+   Chinese, rendered with headings, lists and tables; code blocks are identical; zero clicks.
+3. Chinese text translates to English; Ctrl+L flips the direction.
+4. Ctrl+Shift+C: pasting into a code agent gives Markdown. Ctrl+Alt+C: pasting into
+   Word or email keeps the formatting.
+5. Ctrl+M shows the raw Markdown; links open in the default browser.
+6. The key is in Windows Credential Manager under `translator-app`;
+   `%APPDATA%\app.translator.desktop\settings.json` contains no key.
+7. Restart keeps the window size/position and the last engine.
+
+Note: Ctrl+Alt+C is the same as AltGr+C on some keyboard layouts and may clash with
+typing there; Ctrl+Shift+C and the Copy formatted button still work.
+
 ## Adding a language
 
 Languages are defined in one place, `crates/core/src/lang.rs`:

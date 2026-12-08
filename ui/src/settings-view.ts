@@ -1,2 +1,285 @@
-// Settings window; filled in by Task 15.
-export async function openSettings(): Promise<void> {}
+// Settings panel: an in-window modal overlay built with DOM APIs (all text via textContent / value).
+import * as api from "./api";
+import type { OpenAiProfile, Rule, Settings } from "./api";
+
+/** The editable part of Settings; everything else (version, last_engine) comes from the base. */
+export type SettingsRows = Pick<
+  Settings,
+  "rules" | "fallback_target" | "fallback_target_alt" | "default_engine" | "debounce_ms" | "claude_model" | "openai_profiles"
+>;
+
+/** Appends a rule for the first source without one, targeting `fallback`; unchanged if all have one. */
+export function addRule(rules: Rule[], sources: string[], fallback: string): Rule[] {
+  const free = sources.find((s) => !rules.some((r) => r.source === s));
+  return free === undefined ? rules : [...rules, { source: free, target: fallback }];
+}
+
+export function rowsToSettings(base: Settings, rows: SettingsRows): Settings {
+  return {
+    ...base,
+    ...rows,
+    rules: rows.rules.map((r) => ({ ...r })),
+    claude_model: rows.claude_model.trim(),
+    openai_profiles: rows.openai_profiles.map((p) => ({
+      id: p.id,
+      name: p.name.trim(),
+      base_url: p.base_url.trim(),
+      model: p.model.trim(),
+    })),
+  };
+}
+
+export const keyFieldPlaceholder = (hasKey: boolean): string => (hasKey ? "•••• set" : "");
+
+export interface SettingsOptions {
+  /** Called after settings were saved or a key changed, so the main window can refresh its engines. */
+  onSaved?: () => void | Promise<void>;
+}
+
+let open = false;
+
+function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: Partial<HTMLElementTagNameMap[K]> = {},
+  ...kids: (Node | string)[]
+): HTMLElementTagNameMap[K] {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+}
+const field = (label: string, control: HTMLElement) => h("label", { className: "field" }, h("span", { textContent: label }), control);
+const select = (options: [string, string][], value: string, onChange: (v: string) => void) => {
+  const s = h("select");
+  s.append(...options.map(([v, t]) => Object.assign(document.createElement("option"), { value: v, textContent: t })));
+  s.value = value;
+  s.addEventListener("change", () => onChange(s.value));
+  return s;
+};
+const text = (value: string, onInput: (v: string) => void, type = "text") => {
+  const i = h("input", { type, value });
+  i.addEventListener("input", () => onInput(i.value));
+  return i;
+};
+const button = (label: string, onClick: () => void, className = "") => {
+  const b = h("button", { type: "button", textContent: label, className });
+  b.addEventListener("click", onClick);
+  return b;
+};
+
+interface KeyRow { id: string; has: boolean; input: HTMLInputElement }
+const keyRow = (id: string, has: boolean): KeyRow => ({
+  id,
+  has,
+  input: h("input", { type: "password", placeholder: keyFieldPlaceholder(has), autocomplete: "off" }),
+});
+
+/** Opens the panel and resolves when it closes (saved or dismissed). */
+export async function openSettings(opts: SettingsOptions = {}): Promise<void> {
+  if (open) return;
+  open = true;
+  try {
+    const [dto, langs, engines] = await Promise.all([api.getSettings(), api.listLanguages(), api.listEngines()]);
+    await show(dto, langs, engines, opts);
+  } finally {
+    open = false;
+  }
+}
+
+function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInfo[], opts: SettingsOptions): Promise<void> {
+  return new Promise((resolve) => {
+    const sources = langs.sources.map((s) => s.code);
+    const sourceOpts = langs.sources.map((s): [string, string] => [s.code, s.name]);
+    const targetOpts = langs.targets.map((t): [string, string] => [t.tag, t.name]);
+    const original = dto.openai_profiles.map((p) => p.id);
+
+    const rows: SettingsRows = {
+      rules: dto.rules.map((r) => ({ ...r })),
+      fallback_target: dto.fallback_target,
+      fallback_target_alt: dto.fallback_target_alt,
+      default_engine: dto.default_engine,
+      debounce_ms: dto.debounce_ms,
+      claude_model: dto.claude_model,
+      openai_profiles: dto.openai_profiles.map((p) => ({ ...p })),
+    };
+    const hasKey = (id: string) => dto.keys_set[id] === true;
+    const keys = { claude: keyRow("claude", hasKey("claude")), google: keyRow("google", hasKey("google")), deepl: keyRow("deepl", hasKey("deepl")) };
+    const profileKeys = new Map<string, KeyRow>();
+    const profileKey = (p: OpenAiProfile) => {
+      let k = profileKeys.get(p.id);
+      if (!k) profileKeys.set(p.id, (k = keyRow(`openai:${p.id}`, hasKey(`openai:${p.id}`))));
+      return k;
+    };
+
+    const error = h("div", { className: "error", role: "alert", hidden: true });
+    const showError = (msg: string) => {
+      error.textContent = msg;
+      error.hidden = msg === "";
+    };
+
+    const rulesBox = h("div", { className: "rules" });
+    const profilesBox = h("div", { className: "profiles" });
+    const addRuleBtn = button("Add rule", () => {
+      rows.rules = addRule(rows.rules, sources, rows.fallback_target);
+      drawRules();
+    });
+
+    function drawRules(): void {
+      const move = (i: number, d: number) => {
+        const j = i + d;
+        if (j < 0 || j >= rows.rules.length) return;
+        [rows.rules[i], rows.rules[j]] = [rows.rules[j], rows.rules[i]];
+        drawRules();
+      };
+      rulesBox.replaceChildren(
+        ...rows.rules.map((r, i) =>
+          h("div", { className: "row" },
+            select(sourceOpts, r.source, (v) => (r.source = v)),
+            h("span", { textContent: "→" }),
+            select(targetOpts, r.target, (v) => (r.target = v)),
+            button("↑", () => move(i, -1), "icon"),
+            button("↓", () => move(i, 1), "icon"),
+            button("Remove", () => {
+              rows.rules.splice(i, 1);
+              drawRules();
+            }),
+          ),
+        ),
+      );
+      addRuleBtn.disabled = sources.every((s) => rows.rules.some((r) => r.source === s));
+    }
+
+    const removeKeyLink = (k: KeyRow, redraw?: () => void) =>
+      k.has
+        ? button("Remove key", async () => {
+            try {
+              await api.setApiKey(k.id, null);
+              k.has = false;
+              k.input.placeholder = keyFieldPlaceholder(false);
+              redraw?.();
+              await opts.onSaved?.();
+            } catch (err) {
+              showError(String(err));
+            }
+          }, "link")
+        : null;
+
+    const keyField = (label: string, k: KeyRow) => {
+      const wrap = h("div", { className: "keyline" }, k.input);
+      const draw = () => {
+        wrap.replaceChildren(k.input);
+        const link = removeKeyLink(k, draw);
+        if (link) wrap.append(link);
+      };
+      draw();
+      return field(label, wrap);
+    };
+
+    function drawProfiles(): void {
+      profilesBox.replaceChildren(
+        ...rows.openai_profiles.map((p, i) => {
+          const k = profileKey(p);
+          const keyWrap = h("div", { className: "keyline" }, k.input);
+          const link = removeKeyLink(k, drawProfiles);
+          if (link) keyWrap.append(link);
+          return h("div", { className: "profile" },
+            field("Name", text(p.name, (v) => (p.name = v))),
+            field("Base URL", text(p.base_url, (v) => (p.base_url = v))),
+            field("Model", text(p.model, (v) => (p.model = v))),
+            field("API key (optional)", keyWrap),
+            button("Remove profile", () => {
+              rows.openai_profiles.splice(i, 1);
+              drawProfiles();
+            }),
+          );
+        }),
+      );
+    }
+
+    drawRules();
+    drawProfiles();
+
+    const debounce = h("input", { type: "number", min: "200", max: "5000", step: "100", value: String(rows.debounce_ms) });
+    debounce.addEventListener("input", () => (rows.debounce_ms = Number(debounce.value)));
+
+    const saveBtn = button("Save", () => void save(), "primary");
+    const cancelBtn = button("Cancel", () => close());
+    const panel = h("div", { className: "settings-panel", role: "dialog", ariaModal: "true", ariaLabel: "Settings" },
+      h("h2", { textContent: "Settings" }),
+      h("section", {}, h("h3", { textContent: "Pair rules" }), rulesBox, addRuleBtn),
+      h("section", {},
+        h("h3", { textContent: "Fallbacks" }),
+        h("p", { className: "help", textContent: "Used when there is no rule or the language isn't recognized. The second one is used when the text is already in the first one's language." }),
+        field("First", select(targetOpts, rows.fallback_target, (v) => (rows.fallback_target = v))),
+        field("Second", select(targetOpts, rows.fallback_target_alt, (v) => (rows.fallback_target_alt = v))),
+      ),
+      h("section", {},
+        h("h3", { textContent: "Engines" }),
+        keyField("Claude API key", keys.claude),
+        field("Claude model", text(rows.claude_model, (v) => (rows.claude_model = v))),
+        keyField("Google API key", keys.google),
+        keyField("DeepL API key", keys.deepl),
+        h("h4", { textContent: "OpenAI-compatible profiles" }),
+        profilesBox,
+        button("Add profile", () => {
+          rows.openai_profiles.push({ id: crypto.randomUUID(), name: "", base_url: "", model: "" });
+          drawProfiles();
+        }),
+      ),
+      h("section", {},
+        h("h3", { textContent: "Behavior" }),
+        field("Debounce (ms)", debounce),
+        field("Default engine", select(engines.map((e): [string, string] => [e.id, e.name]), rows.default_engine, (v) => (rows.default_engine = v))),
+      ),
+      error,
+      h("div", { className: "actions" }, cancelBtn, saveBtn),
+    );
+    const overlay = h("div", { className: "overlay" }, panel);
+
+    function close(): void {
+      document.removeEventListener("keydown", onEsc, true);
+      overlay.remove();
+      resolve();
+    }
+    function onEsc(e: KeyboardEvent): void {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      close();
+    }
+
+    async function save(): Promise<void> {
+      saveBtn.disabled = true;
+      showError("");
+      try {
+        try {
+          await api.saveSettings(rowsToSettings(dto, rows));
+        } catch (err) {
+          showError(String(err));
+          return;
+        }
+        // Settings are saved; apply key changes (new profiles exist now), then tell the main window.
+        try {
+          const jobs: [string, string | null][] = [];
+          for (const k of [keys.claude, keys.google, keys.deepl]) if (k.input.value !== "") jobs.push([k.id, k.input.value]);
+          for (const p of rows.openai_profiles) {
+            const v = profileKey(p).input.value;
+            if (v !== "") jobs.push([`openai:${p.id}`, v]);
+          }
+          for (const id of original) if (!rows.openai_profiles.some((p) => p.id === id)) jobs.push([`openai:${id}`, null]);
+          for (const [id, key] of jobs) await api.setApiKey(id, key);
+        } catch (err) {
+          showError(`Settings saved, but a key could not be updated: ${String(err)}`);
+          return;
+        } finally {
+          await opts.onSaved?.();
+        }
+        close();
+      } finally {
+        saveBtn.disabled = false;
+      }
+    }
+
+    document.addEventListener("keydown", onEsc, true);
+    document.body.append(overlay);
+    (panel.querySelector("select, input") as HTMLElement | null)?.focus();
+  });
+}

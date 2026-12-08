@@ -264,4 +264,26 @@ describe("state", () => {
     expect(statusText(unknown, names)).toBe("Language not recognized → English (US)");
     expect(statusText(base(), names)).toBe("");
   });
+
+  it("enginesChanged keeps the engine and its translation when still usable", () => {
+    const s = finished(inFlight());
+    const [n, fx] = update(s, { type: "enginesChanged", engines: ["claude", "deepl"], engine: "claude" });
+    expect(n.engines).toEqual(["claude", "deepl"]);
+    expect(n.engine).toBe("claude");
+    expect(n.lastOk).toEqual(s.lastOk);
+    expect(fx).toEqual([]);
+  });
+
+  it("enginesChanged switches to the new engine, saves it and retranslates", () => {
+    const s = finished(inFlight());
+    const [n, fx] = update(s, { type: "enginesChanged", engines: ["google"], engine: "google" });
+    expect(n.engine).toBe("google");
+    expect(types(fx)).toEqual(["saveLastEngine", "translate"]);
+  });
+
+  it("enginesChanged with no usable engine clears the engine and cancels", () => {
+    const [n, fx] = update(inFlight(), { type: "enginesChanged", engines: [], engine: "" });
+    expect(n).toMatchObject({ engine: "", engines: [], busy: false });
+    expect(types(fx)).toEqual(["cancel"]);
+  });
 });

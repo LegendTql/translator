@@ -16,7 +16,8 @@ export type Event =
   | { type: "detected"; detection: { top: string | null; ranked: string[] } } | { type: "resolved"; target: string }
   | { type: "cycleSource" } | { type: "pickTarget"; target: string }
   | { type: "cycleEngine" } | { type: "pickEngine"; engine: string } | { type: "toggleView" }
-  | { type: "translation"; seq: number; update: Update };
+  | { type: "translation"; seq: number; update: Update }
+  | { type: "enginesChanged"; engines: string[]; engine: string };
 export type Effect =
   | { type: "scheduleDebounce" } | { type: "cancelDebounce" } | { type: "detect"; text: string }
   | { type: "resolve"; source: SourceChoice }
@@ -112,6 +113,14 @@ export function update(s: State, e: Event): [State, Effect[]] {
     }
     case "pickEngine":
       return s.engines.includes(e.engine) ? switchEngine(s, e.engine) : [s, []];
+    case "enginesChanged": {
+      const n = { ...s, engines: e.engines };
+      if (e.engine === s.engine) return [n, []];
+      if (e.engine === "") {
+        return [{ ...n, engine: "", seq: s.seq + 1, busy: false, output: "", error: null, lastOk: null, inFlight: null }, [{ type: "cancel" }]];
+      }
+      return switchEngine(n, e.engine);
+    }
     case "toggleView":
       return [{ ...s, view: s.view === "rendered" ? "markdown" : "rendered" }, []];
     case "translation": {

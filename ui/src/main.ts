@@ -148,7 +148,10 @@ function flashCopied(button: HTMLButtonElement): void {
   copiedTimers.set(button, setTimeout(() => (button.textContent = button.dataset.label ?? ""), 1000));
 }
 
-const settings = () => openSettings().catch((err) => console.error("settings failed:", err));
+const settings = () =>
+  openSettings({ onSaved: refreshEngines })
+    .catch((err) => console.error("settings failed:", err))
+    .finally(() => el.input.focus());
 
 function onKey(e: KeyboardEvent): void {
   if (!e.ctrlKey || e.isComposing) return;
@@ -207,6 +210,19 @@ function initialEngine(s: api.Settings, engines: api.EngineInfo[]): string {
 const option = (value: string, text: string, disabled = false) =>
   Object.assign(document.createElement("option"), { value, textContent: text, disabled });
 
+function fillEngines(engines: api.EngineInfo[]): void {
+  el.engine.replaceChildren(...engines.map((e) => option(e.id, usable(e) ? e.name : `${e.name} (no key)`, !usable(e))));
+}
+
+// After settings or keys changed: reload engines and debounce, keep the current engine if still usable.
+async function refreshEngines(): Promise<void> {
+  const [settingsDto, engines] = await Promise.all([api.getSettings(), api.listEngines()]);
+  debounceMs = settingsDto.debounce_ms;
+  fillEngines(engines);
+  const ok = engines.filter(usable).map((e) => e.id);
+  dispatch({ type: "enginesChanged", engines: ok, engine: ok.includes(state.engine) ? state.engine : (ok[0] ?? "") });
+}
+
 async function start(): Promise<void> {
   wire();
   await api.onTranslation((seq, u) => dispatch({ type: "translation", seq, update: u }));
@@ -214,7 +230,7 @@ async function start(): Promise<void> {
   langs = languages;
   debounceMs = settingsDto.debounce_ms;
   el.target.append(...langs.targets.map((t) => option(t.tag, t.name)));
-  el.engine.append(...engines.map((e) => option(e.id, usable(e) ? e.name : `${e.name} (no key)`, !usable(e))));
+  fillEngines(engines);
   state = initial(engines.filter(usable).map((e) => e.id), initialEngine(settingsDto, engines));
   render();
   el.input.focus();
