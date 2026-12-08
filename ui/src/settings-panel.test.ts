@@ -19,6 +19,7 @@ const dto = {
   ui_font: "",
   code_font: "",
   font_size: 15,
+  layout: "stacked",
   keys_set: { claude: false, google: false, deepseek: false, deepl: false },
 };
 
@@ -275,6 +276,31 @@ describe("settings panel", () => {
       } finally {
         Object.assign(dto, { theme_mode: "system", accent: "#0A64D6", ui_font: "", font_size: 15 });
       }
+    });
+
+    it("layout previews live, is saved with Save and reverts on Cancel", async () => {
+      const layoutBtn = (sec: HTMLElement, name: string) => [...sec.querySelectorAll('[aria-label="Layout"] button')].find((b) => b.textContent === name) as HTMLButtonElement;
+      let closed = openSettings();
+      await tick();
+      await tick();
+      let sec = section("Appearance");
+      expect(layoutBtn(sec, "Stacked").getAttribute("aria-pressed")).toBe("true");
+      layoutBtn(sec, "Side by side").click();
+      expect(layoutBtn(sec, "Side by side").getAttribute("aria-pressed")).toBe("true");
+      expect(root.getAttribute("data-layout")).toBe("side");
+      buttonNamed("Cancel").click();
+      await closed;
+      expect(root.getAttribute("data-layout")).toBe("stacked");
+      closed = openSettings();
+      await tick();
+      await tick();
+      sec = section("Appearance");
+      layoutBtn(sec, "Side by side").click();
+      buttonNamed("Save").click();
+      await closed;
+      expect(vi.mocked(api.saveSettings).mock.calls[0][0]).toMatchObject({ layout: "side" });
+      expect(root.getAttribute("data-layout")).toBe("side");
+      root.removeAttribute("data-layout");
     });
 
     it("if listing fonts fails, the selects offer only the default", async () => {

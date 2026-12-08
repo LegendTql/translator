@@ -227,7 +227,7 @@ fn old_settings_without_new_fields_load() {
     let mut v = serde_json::to_value(Settings::default()).unwrap();
     let obj = v.as_object_mut().unwrap();
     // Later tasks add their fields here.
-    let new_fields: &[&str] = &["proxy_url", "auto_copy", "theme_mode", "accent", "ui_font", "code_font", "font_size"];
+    let new_fields: &[&str] = &["proxy_url", "auto_copy", "theme_mode", "accent", "ui_font", "code_font", "font_size", "layout"];
     for field in new_fields {
         assert!(obj.remove(*field).is_some(), "{field} is not serialized");
     }
@@ -242,6 +242,7 @@ fn old_settings_without_new_fields_load() {
     assert_eq!(s.ui_font, "");
     assert_eq!(s.code_font, "");
     assert_eq!(s.font_size, 15);
+    assert_eq!(s.layout, "stacked");
     assert!(!dir.path().join("settings.json.bad").exists());
 }
 
@@ -364,4 +365,16 @@ fn is_valid_font_name_matches_validate() {
     assert!(!is_valid_font_name("a;b"));
     assert!(!is_valid_font_name(&"é".repeat(101)));
     assert!(is_valid_font_name(&"é".repeat(100)), "the limit counts characters, not bytes");
+}
+
+#[test]
+fn layout_defaults_to_stacked_and_validates() {
+    assert_eq!(Settings::default().layout, "stacked");
+    for l in ["stacked", "side"] {
+        assert_eq!(Settings { layout: l.into(), ..Default::default() }.validate(), Ok(()), "{l}");
+    }
+    for l in ["", "Side", "grid"] {
+        let e = Settings { layout: l.into(), ..Default::default() }.validate().unwrap_err();
+        assert_eq!(e.to_string(), "Layout must be stacked or side", "{l}");
+    }
 }

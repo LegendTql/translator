@@ -20,6 +20,7 @@ const base: Settings = {
   ui_font: "",
   code_font: "",
   font_size: 15,
+  layout: "stacked",
 };
 
 describe("addRule", () => {
@@ -58,6 +59,7 @@ describe("rowsToSettings", () => {
     ui_font: " Segoe UI ",
     code_font: "",
     font_size: 18,
+    layout: "side",
   };
   it("overlays the edited fields and keeps the rest of the base", () => {
     const s = rowsToSettings(base, rows);
@@ -121,7 +123,7 @@ describe("defaultEngineChoices", () => {
 });
 
 describe("rowsToSettings extras", () => {
-  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", deepseek_model: "d", openai_profiles: [], proxy_url: null, auto_copy: true, theme_mode: "system" as const, accent: "#0A64D6", ui_font: "", code_font: "", font_size: 15 };
+  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", deepseek_model: "d", openai_profiles: [], proxy_url: null, auto_copy: true, theme_mode: "system" as const, accent: "#0A64D6", ui_font: "", code_font: "", font_size: 15, layout: "stacked" as const };
   it("drops keys_set from the payload", () => {
     const s = rowsToSettings({ ...base, keys_set: { claude: true } }, rows);
     expect("keys_set" in s).toBe(false);

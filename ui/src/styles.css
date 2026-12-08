@@ -317,6 +317,27 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
 .splitter:hover::after, .splitter:focus-visible::after { opacity: 1; }
 .splitter:focus-visible { outline-offset: -2px; border-radius: 4px; }
 
+/* Side by side: input left, output right, a vertical splitter. Below 760 px it is stacked again. */
+html[data-layout="side"] .stack {
+  grid-template-rows: none;
+  grid-template-columns: minmax(0, var(--split, 50%)) auto minmax(0, 1fr);
+}
+html[data-layout="side"] .splitter { width: 9px; height: auto; margin: 0 -4px; cursor: col-resize; }
+html[data-layout="side"] .splitter::before { left: 4px; right: auto; top: 0; bottom: 0; border-top: 0; border-left: 1px solid var(--hair); }
+html[data-layout="side"] .splitter::after { left: 2px; top: 50%; width: 5px; height: 36px; margin: -18px 0 0; }
+@media (max-width: 760px) {
+  html[data-layout="side"] .stack {
+    grid-template-columns: none;
+    grid-template-rows: minmax(0, var(--split, 35%)) auto minmax(0, 1fr);
+  }
+  html[data-layout="side"] .splitter { width: auto; height: 9px; margin: -4px 0; cursor: row-resize; }
+  html[data-layout="side"] .splitter::before { left: 0; right: 0; top: 4px; bottom: auto; border-left: 0; border-top: 1px solid var(--hair); }
+  html[data-layout="side"] .splitter::after { left: 50%; top: 2px; width: 36px; height: 5px; margin: 0 0 0 -18px; }
+}
+/* The footer button shows the layout it switches to. */
+.foot .to-stacked, html[data-layout="side"] .foot .to-side { display: none; }
+html[data-layout="side"] .foot .to-stacked { display: block; }
+
 .result {
   min-height: 0;
   display: flex;

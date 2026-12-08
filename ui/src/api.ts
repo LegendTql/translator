@@ -30,6 +30,8 @@ export interface Settings {
   code_font: string;
   /** Input and output text size in px, 12–20 (default 15); the rest of the UI scales with it. */
   font_size: number;
+  /** Input over output, or input left and output right (stacked below 760 px). */
+  layout: "stacked" | "side";
 }
 export interface SettingsDto extends Settings { keys_set: Record<string, boolean> }
 export interface Languages {

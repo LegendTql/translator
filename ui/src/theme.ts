@@ -2,7 +2,7 @@
 // Pure apart from writing to the given root element; styles.css consumes the variables.
 import type { Settings } from "./api";
 
-export type Theme = Pick<Settings, "theme_mode" | "accent" | "ui_font" | "code_font" | "font_size">;
+export type Theme = Pick<Settings, "theme_mode" | "accent" | "ui_font" | "code_font" | "font_size" | "layout">;
 
 export const DEFAULT_ACCENT = "#0A64D6";
 export const ACCENT_PRESETS: { name: string; hex: string }[] = [
@@ -141,6 +141,11 @@ export function clampFontSize(v: number): number {
   return Number.isFinite(v) ? Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(v))) : FONT_SIZE_DEFAULT;
 }
 
+/** Sets `data-layout` on `root`; styles.css lays the card out from it. Anything but "side" is stacked. */
+export function applyLayout(layout: string, root: HTMLElement = document.documentElement): void {
+  root.setAttribute("data-layout", layout === "side" ? "side" : "stacked");
+}
+
 /**
  * Applies the theme to `root` (normally <html>). `data-theme` is set only for light or dark; without
  * it, `prefers-color-scheme` decides. Values go in through `style.setProperty`, never a style string.
@@ -155,6 +160,7 @@ export function applyTheme(t: Theme, root: HTMLElement = document.documentElemen
     else root.style.setProperty(k, stack);
   }
   root.style.setProperty("--font-size", `${clampFontSize(t.font_size)}px`);
+  applyLayout(t.layout, root);
 }
 
 /** The longest the card stays hidden waiting for the saved theme (index.html starts with data-loading). */

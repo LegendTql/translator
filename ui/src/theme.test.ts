@@ -16,7 +16,7 @@ import {
   type Theme,
 } from "./theme";
 
-const theme = (t: Partial<Theme> = {}): Theme => ({ theme_mode: "system", accent: DEFAULT_ACCENT, ui_font: "", code_font: "", font_size: 15, ...t });
+const theme = (t: Partial<Theme> = {}): Theme => ({ theme_mode: "system", accent: DEFAULT_ACCENT, ui_font: "", code_font: "", font_size: 15, layout: "stacked", ...t });
 
 // The surfaces accent-coloured text and focus rings sit on (styles.css): card, output, sheet, group/controls.
 const LIGHT_SURFACES = ["#ffffff", "#fafafc", "#f2f2f5", "#f4f4f7"];

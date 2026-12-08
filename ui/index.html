@@ -72,6 +72,15 @@
       <footer class="foot">
         <span class="shortcuts">Ctrl+Enter translate · Ctrl+L clear · Ctrl+D switch direction · Ctrl+, settings</span>
         <span class="spacer"></span>
+        <button id="layout" class="icon" type="button" title="Switch layout" aria-label="Switch layout">
+          <!-- The icon shows the layout a click switches to. -->
+          <svg class="to-side" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="8" height="16" rx="1.5" /><rect x="13" y="4" width="8" height="16" rx="1.5" />
+          </svg>
+          <svg class="to-stacked" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="3" width="16" height="8" rx="1.5" /><rect x="4" y="13" width="16" height="8" rx="1.5" />
+          </svg>
+        </button>
         <div class="toggle" role="group" aria-label="Output view (Ctrl+M)">
           <button id="view-rendered" type="button" title="Rendered (Ctrl+M)">Rendered</button>
           <button id="view-markdown" type="button" title="Markdown (Ctrl+M)">Markdown</button>

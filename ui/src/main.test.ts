@@ -23,12 +23,14 @@ const settingsDto = {
   ui_font: "",
   code_font: "",
   font_size: 15,
+  layout: "stacked",
   keys_set: { claude: true },
 };
 
 vi.mock("./api", () => ({
   onTranslation: vi.fn(async () => () => {}),
   getSettings: vi.fn(async () => settingsDto),
+  saveSettings: vi.fn(async () => undefined),
   listLanguages: vi.fn(async () => ({
     sources: [{ code: "en", name: "English" }, { code: "zh", name: "Chinese" }],
     targets: [{ tag: "zh-Hans", name: "Chinese (Simplified)", base: "zh" }, { tag: "en-US", name: "English (US)", base: "en" }],
@@ -77,6 +79,23 @@ const flush = async () => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
+// matchMedia as a controllable "narrow" query: `setNarrow(true)` fires its change listeners.
+let narrowNow = false;
+const narrowListeners = new Set<() => void>();
+const narrowMq = (q: string) =>
+  ({
+    media: q,
+    get matches() {
+      return narrowNow;
+    },
+    addEventListener: (_: string, cb: () => void) => narrowListeners.add(cb),
+    removeEventListener: (_: string, cb: () => void) => narrowListeners.delete(cb),
+  }) as unknown as MediaQueryList;
+const setNarrow = (v: boolean) => {
+  narrowNow = v;
+  narrowListeners.forEach((cb) => cb());
+};
+
 let releaseSettings: () => void = () => {};
 let startupSettingsReads = 0;
 // The backend's progress events, as main.ts subscribed to them at startup.
@@ -117,6 +136,8 @@ async function typeAndTranslate(text: string): Promise<void> {
 beforeAll(async () => {
   // A stored share outside the allowed range is clamped when restored.
   localStorage.setItem("translator.split", "90");
+  // Narrow-window match, switchable by the tests below.
+  window.matchMedia = ((q: string) => narrowMq(q)) as typeof window.matchMedia;
   document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.indexOf("<script"));
   // As index.html has it: the card stays hidden until the saved theme is applied.
   document.documentElement.setAttribute("data-loading", "");
@@ -267,20 +288,91 @@ describe("main", () => {
     drag(150); // 5% → clamped to 20%
     expect(splitter.getAttribute("aria-valuenow")).toBe("20");
     expect(stack.style.getPropertyValue("--split")).toBe("20%");
-    expect(localStorage.getItem("translator.split")).toBe("20");
+    expect(localStorage.getItem("translator.split.stacked")).toBe("20");
     drag(1050); // 95% → clamped to 70%
     expect(splitter.getAttribute("aria-valuenow")).toBe("70");
-    expect(localStorage.getItem("translator.split")).toBe("70");
+    expect(localStorage.getItem("translator.split.stacked")).toBe("70");
     drag(500); // 40%
     expect(splitter.getAttribute("aria-valuenow")).toBe("40");
-    expect(localStorage.getItem("translator.split")).toBe("40");
+    expect(localStorage.getItem("translator.split.stacked")).toBe("40");
     // A move without a press doesn't resize.
     splitter.dispatchEvent(new MouseEvent("pointermove", { clientY: 900, bubbles: true }));
     expect(splitter.getAttribute("aria-valuenow")).toBe("40");
     // Keyboard: arrows move by 5%, still clamped.
     splitter.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     expect(splitter.getAttribute("aria-valuenow")).toBe("45");
-    expect(localStorage.getItem("translator.split")).toBe("45");
+    expect(localStorage.getItem("translator.split.stacked")).toBe("45");
+  });
+
+  it("split_storage_per_layout_and_migrates_old_key", () => {
+    // beforeAll stored the old key "90" before startup: moved to .stacked (then clamped on use), old key gone.
+    expect(localStorage.getItem("translator.split")).toBeNull();
+    expect(localStorage.getItem("translator.split.side")).toBeNull();
+  });
+
+  describe("layout", () => {
+    const root = document.documentElement;
+    const splitter = () => byId("splitter");
+    const stack = () => byId("stack");
+    const rect = () => (stack().getBoundingClientRect = () => ({ top: 0, height: 500, left: 100, width: 1000, right: 1100, bottom: 500, x: 100, y: 0, toJSON() {} }) as DOMRect);
+    const dragX = (clientX: number) => {
+      splitter().dispatchEvent(new MouseEvent("pointerdown", { clientX: 500, button: 0, bubbles: true }));
+      splitter().dispatchEvent(new MouseEvent("pointermove", { clientX, bubbles: true }));
+      splitter().dispatchEvent(new MouseEvent("pointerup", { clientX, bubbles: true }));
+    };
+
+    it("layout_toggle_switches_and_persists", async () => {
+      const btn = byId<HTMLButtonElement>("layout");
+      expect(btn.getAttribute("aria-label")).toBe("Switch layout");
+      expect(root.getAttribute("data-layout")).toBe("stacked");
+      vi.mocked(api.saveSettings).mockClear();
+      btn.click();
+      // Switched at once, before the save finishes.
+      expect(root.getAttribute("data-layout")).toBe("side");
+      await flush();
+      const { keys_set: _k, ...saved } = settingsDto;
+      expect(api.saveSettings).toHaveBeenCalledWith({ ...saved, layout: "side" });
+      expect(splitter().getAttribute("aria-orientation")).toBe("vertical");
+    });
+
+    it("splitter_vertical_in_side_layout_clamps_20_70", () => {
+      expect(root.getAttribute("data-layout")).toBe("side");
+      rect();
+      // Nothing stored for this layout yet: its own default, not the stacked 45.
+      expect(splitter().getAttribute("aria-valuenow")).toBe("50");
+      dragX(110); // 1% → 20%
+      expect(splitter().getAttribute("aria-valuenow")).toBe("20");
+      dragX(1090); // 99% → 70%
+      expect(splitter().getAttribute("aria-valuenow")).toBe("70");
+      dragX(500); // 40%
+      expect(stack().style.getPropertyValue("--split")).toBe("40%");
+      expect(localStorage.getItem("translator.split.side")).toBe("40");
+      expect(localStorage.getItem("translator.split.stacked")).toBe("45");
+      const arrow = (k: string) => splitter().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+      arrow("ArrowRight");
+      expect(splitter().getAttribute("aria-valuenow")).toBe("45");
+      arrow("ArrowLeft");
+      arrow("ArrowLeft");
+      expect(splitter().getAttribute("aria-valuenow")).toBe("35");
+      arrow("ArrowDown"); // the horizontal keys do nothing here
+      expect(splitter().getAttribute("aria-valuenow")).toBe("35");
+    });
+
+    it("narrow_width_side_falls_back", async () => {
+      expect(css).toMatch(/@media \(max-width: 760px\)\s*\{\s*html\[data-layout="side"\] \.stack/);
+      setNarrow(true);
+      // The setting is still side, but the splitter is the horizontal one on the stacked share.
+      expect(root.getAttribute("data-layout")).toBe("side");
+      expect(splitter().getAttribute("aria-orientation")).toBe("horizontal");
+      expect(splitter().getAttribute("aria-valuenow")).toBe("45");
+      splitter().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      expect(splitter().getAttribute("aria-valuenow")).toBe("50");
+      expect(localStorage.getItem("translator.split.stacked")).toBe("50");
+      expect(localStorage.getItem("translator.split.side")).toBe("35");
+      setNarrow(false);
+      expect(splitter().getAttribute("aria-orientation")).toBe("vertical");
+      expect(splitter().getAttribute("aria-valuenow")).toBe("35");
+    });
   });
   it("hints name Ctrl+L clear and Ctrl+D switch", () => {
     expect(document.querySelector(".shortcuts")!.textContent).toBe("Ctrl+Enter translate · Ctrl+L clear · Ctrl+D switch direction · Ctrl+, settings");

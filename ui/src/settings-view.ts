@@ -7,7 +7,7 @@ import { ACCENT_PRESETS, FONT_SIZE_MAX, FONT_SIZE_MIN, applyTheme, clampFontSize
 export type SettingsRows = Pick<
   Settings,
   | "rules" | "fallback_target" | "fallback_target_alt" | "default_engine" | "debounce_ms" | "claude_model" | "deepseek_model" | "openai_profiles" | "proxy_url" | "auto_copy"
-  | "theme_mode" | "accent" | "ui_font" | "code_font" | "font_size"
+  | "theme_mode" | "accent" | "ui_font" | "code_font" | "font_size" | "layout"
 >;
 
 /** Appends a rule for the first source without one, targeting `fallback`; unchanged if all have one. */
@@ -59,7 +59,7 @@ export function rowsToSettings(base: Settings | api.SettingsDto, rows: SettingsR
   };
 }
 
-const themeOf = (s: Theme): Theme => ({ theme_mode: s.theme_mode, accent: s.accent, ui_font: s.ui_font, code_font: s.code_font, font_size: s.font_size });
+const themeOf = (s: Theme): Theme => ({ theme_mode: s.theme_mode, accent: s.accent, ui_font: s.ui_font, code_font: s.code_font, font_size: s.font_size, layout: s.layout });
 
 /** Font select options: the bundled default, then the saved name if it is no longer installed, then the families. */
 export function fontChoices(families: string[], current: string, defaultLabel: string): [string, string][] {
@@ -153,6 +153,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       ui_font: dto.ui_font,
       code_font: dto.code_font,
       font_size: dto.font_size,
+      layout: dto.layout,
     };
     // What Cancel and Esc go back to: the theme as last saved.
     let savedTheme = themeOf(dto);
@@ -282,6 +283,19 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     const drawMode = () => modeButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(modes[i][0] === rows.theme_mode)));
     drawMode();
 
+    const layouts: [Theme["layout"], string][] = [["stacked", "Stacked"], ["side", "Side by side"]];
+    const layoutGroup = h("div", { className: "toggle", role: "group", ariaLabel: "Layout" });
+    const layoutButtons = layouts.map(([value, label]) =>
+      button(label, () => {
+        rows.layout = value;
+        drawLayout();
+        preview();
+      }),
+    );
+    layoutGroup.append(...layoutButtons);
+    const drawLayout = () => layoutButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(layouts[i][0] === rows.layout)));
+    drawLayout();
+
     const custom = h("input", { type: "color", className: "custom-accent", title: "Custom colour" });
     custom.setAttribute("aria-label", "Custom accent colour");
     const swatches = ACCENT_PRESETS.map((p) => {
@@ -348,6 +362,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       h("h2", { textContent: "Settings" }),
       group("Appearance",
         h("div", { className: "field" }, h("span", { textContent: "Colour mode" }), h("div", {}, modeGroup)),
+        h("div", { className: "field" }, h("span", { textContent: "Layout" }), h("div", {}, layoutGroup)),
         h("div", { className: "field" }, h("span", { textContent: "Accent" }), accentRow),
         field("Interface font", fontSelect("ui_font", "Default (Inter)")),
         field("Code font", fontSelect("code_font", "Default (JetBrains Mono)")),

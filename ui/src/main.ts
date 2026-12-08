@@ -9,7 +9,7 @@ import * as api from "./api";
 import { copyPayloads, renderMarkdown } from "./render";
 import { isSettingsOpen, openSettings } from "./settings-view";
 import { initial, statusText, update, type Effect, type Event, type State } from "./state";
-import { revealWithTheme } from "./theme";
+import { applyLayout, revealWithTheme } from "./theme";
 
 const NO_ENGINE = "Set up an engine in Settings (Ctrl+,) to start translating.";
 const STREAM_RENDER_MS = 100;
@@ -30,6 +30,7 @@ const el = {
   viewMarkdown: $<HTMLButtonElement>("view-markdown"),
   copy: $<HTMLButtonElement>("copy"),
   copyFormatted: $<HTMLButtonElement>("copy-formatted"),
+  layout: $<HTMLButtonElement>("layout"),
   error: $<HTMLDivElement>("error"),
   truncated: $<HTMLDivElement>("truncated"),
   notices: $<HTMLUListElement>("notices"),
@@ -173,42 +174,62 @@ function renderOutput(): void {
   }
 }
 
-// ---- Splitter: the input's share of the stack, kept in localStorage ----
+// ---- Splitter: the input's share of the stack, kept in localStorage per layout ----
 
-const SPLIT_KEY = "translator.split";
+const SPLIT_OLD_KEY = "translator.split";
 const SPLIT_MIN = 20;
 const SPLIT_MAX = 70;
-const SPLIT_DEFAULT = 35;
 const SPLIT_STEP = 5;
 
+// Below 760 px `side` is drawn stacked (styles.css), so the splitter follows what is drawn.
+const narrow = window.matchMedia?.("(max-width: 760px)");
+const isSide = () => document.documentElement.getAttribute("data-layout") === "side" && !narrow?.matches;
+const splitKey = () => (isSide() ? "translator.split.side" : "translator.split.stacked");
+const splitDefault = () => (isSide() ? 50 : 35);
+
 function setSplit(pct: number, persist: boolean): void {
-  const v = Math.round(Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, Number.isFinite(pct) ? pct : SPLIT_DEFAULT)));
+  const v = Math.round(Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, Number.isFinite(pct) ? pct : splitDefault())));
   el.stack.style.setProperty("--split", `${v}%`);
   el.splitter.setAttribute("aria-valuenow", String(v));
   if (!persist) return;
   try {
-    localStorage.setItem(SPLIT_KEY, String(v));
+    localStorage.setItem(splitKey(), String(v));
   } catch (err) {
     console.error("saving the split failed:", err);
   }
 }
 
-function restoreSplit(): void {
+/** The single pre-layout key becomes the stacked one. */
+function migrateSplit(): void {
+  try {
+    const old = localStorage.getItem(SPLIT_OLD_KEY);
+    if (old === null) return;
+    if (localStorage.getItem("translator.split.stacked") === null) localStorage.setItem("translator.split.stacked", old);
+    localStorage.removeItem(SPLIT_OLD_KEY);
+  } catch {
+    // Storage unavailable: nothing to migrate.
+  }
+}
+
+/** Orientation and position for the layout that is drawn now. */
+function syncSplitter(): void {
+  el.splitter.setAttribute("aria-orientation", isSide() ? "vertical" : "horizontal");
   let stored: string | null = null;
   try {
-    stored = localStorage.getItem(SPLIT_KEY);
+    stored = localStorage.getItem(splitKey());
   } catch {
     // Storage unavailable: use the default.
   }
-  setSplit(stored === null ? SPLIT_DEFAULT : Number(stored), false);
+  setSplit(stored === null ? splitDefault() : Number(stored), false);
 }
 
 function wireSplitter(): void {
   const s = el.splitter;
   let dragging = false;
-  const share = (clientY: number) => {
+  const share = (e: PointerEvent) => {
     const r = el.stack.getBoundingClientRect();
-    return r.height > 0 ? ((clientY - r.top) / r.height) * 100 : SPLIT_DEFAULT;
+    const [pos, start, size] = isSide() ? [e.clientX, r.left, r.width] : [e.clientY, r.top, r.height];
+    return size > 0 ? ((pos - start) / size) * 100 : splitDefault();
   };
   s.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
@@ -217,21 +238,42 @@ function wireSplitter(): void {
     e.preventDefault();
   });
   s.addEventListener("pointermove", (e) => {
-    if (dragging) setSplit(share(e.clientY), false);
+    if (dragging) setSplit(share(e), false);
   });
   const end = (e: PointerEvent) => {
     if (!dragging) return;
     dragging = false;
-    setSplit(share(e.clientY), true);
+    setSplit(share(e), true);
   };
   s.addEventListener("pointerup", end);
   s.addEventListener("pointercancel", end);
   s.addEventListener("keydown", (e) => {
-    const d = { ArrowUp: -SPLIT_STEP, ArrowDown: SPLIT_STEP }[e.key];
+    const [less, more] = isSide() ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
+    const d = e.key === less ? -SPLIT_STEP : e.key === more ? SPLIT_STEP : undefined;
     if (d === undefined) return;
     e.preventDefault();
     setSplit(Number(s.getAttribute("aria-valuenow")) + d, true);
   });
+  // The layout changes from the footer button and from the Settings preview (data-layout), and the
+  // window crosses 760 px.
+  new MutationObserver(syncSplitter).observe(document.documentElement, { attributes: true, attributeFilter: ["data-layout"] });
+  narrow?.addEventListener("change", syncSplitter);
+}
+
+// ---- Layout toggle: switches at once, then saves the settings with only `layout` changed ----
+
+async function toggleLayout(): Promise<void> {
+  const root = document.documentElement;
+  const before = root.getAttribute("data-layout") === "side" ? "side" : "stacked";
+  const next = before === "side" ? "stacked" : "side";
+  applyLayout(next);
+  try {
+    const { keys_set: _keys, ...saved } = await api.getSettings();
+    await api.saveSettings({ ...saved, layout: next });
+  } catch (err) {
+    console.error("saving the layout failed:", err);
+    applyLayout(before);
+  }
 }
 
 // ---- Actions ----
@@ -307,7 +349,8 @@ function focusInput(): void {
 }
 
 function wire(): void {
-  restoreSplit();
+  migrateSplit();
+  syncSplitter();
   wireSplitter();
   wireWindow();
   // `replacedAll` must be read before the edit: does the selection cover the whole non-empty value?
@@ -325,6 +368,7 @@ function wire(): void {
   el.settings.addEventListener("click", () => void settings());
   el.viewRendered.addEventListener("click", () => state.view !== "rendered" && dispatch({ type: "toggleView" }));
   el.viewMarkdown.addEventListener("click", () => state.view !== "markdown" && dispatch({ type: "toggleView" }));
+  el.layout.addEventListener("click", () => void toggleLayout());
   el.copy.addEventListener("click", () => void copy(el.copy, false));
   el.copyFormatted.addEventListener("click", () => void copy(el.copyFormatted, true));
   // Middle-click (auxclick) too: otherwise the webview would open the link itself.

@@ -56,6 +56,9 @@ pub struct Settings {
     /// Input and output text size in px, 12–20; the rest of the UI scales with it.
     #[serde(default = "default_font_size")]
     pub font_size: u32,
+    /// `"stacked"` (input over output) or `"side"` (input left, output right).
+    #[serde(default = "default_layout")]
+    pub layout: String,
 }
 
 impl std::fmt::Debug for Settings {
@@ -79,6 +82,7 @@ impl std::fmt::Debug for Settings {
             ui_font,
             code_font,
             font_size,
+            layout,
         } = self;
         f.debug_struct("Settings")
             .field("version", version)
@@ -98,6 +102,7 @@ impl std::fmt::Debug for Settings {
             .field("ui_font", ui_font)
             .field("code_font", code_font)
             .field("font_size", font_size)
+            .field("layout", layout)
             .finish()
     }
 }
@@ -124,6 +129,8 @@ pub enum SettingsError {
     InvalidAccent,
     #[error("Text size must be between 12 and 20")]
     FontSizeOutOfRange,
+    #[error("Layout must be stacked or side")]
+    InvalidLayout,
     #[error("Font name contains characters that aren't allowed")]
     InvalidFontName,
     #[error("Could not write settings: {0}")]
@@ -146,6 +153,10 @@ fn default_theme_mode() -> String {
 
 fn default_accent() -> String {
     "#0A64D6".into()
+}
+
+fn default_layout() -> String {
+    "stacked".into()
 }
 
 fn default_font_size() -> u32 {
@@ -193,6 +204,7 @@ impl Default for Settings {
             ui_font: String::new(),
             code_font: String::new(),
             font_size: default_font_size(),
+            layout: default_layout(),
         }
     }
 }
@@ -230,6 +242,9 @@ impl Settings {
         }
         if !(12..=20).contains(&self.font_size) {
             return Err(SettingsError::FontSizeOutOfRange);
+        }
+        if !["stacked", "side"].contains(&self.layout.as_str()) {
+            return Err(SettingsError::InvalidLayout);
         }
         if ![&self.ui_font, &self.code_font].iter().all(|f| is_valid_font_name(f)) {
             return Err(SettingsError::InvalidFontName);
