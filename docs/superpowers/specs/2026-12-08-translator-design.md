@@ -1,7 +1,7 @@
 # Translator for Windows — Design
 
 Date: 2026-12-08
-Status: draft, awaiting approval
+Status: approved by user 2026-12-08
 
 ## 1. Intent and why
 
