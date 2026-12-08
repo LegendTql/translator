@@ -21,10 +21,17 @@ describe("renderMarkdown", () => {
   });
 
   it("sanitizes_dangerous_html", () => {
-    const md = '<script>alert(1)</script>\n\n<img src="x" onerror="alert(1)">\n\n[x](javascript:alert(1))';
+    const md =
+      '<script>alert(1)</script>\n\n<img src="x" onerror="alert(1)">\n\n[x](javascript:alert(1))\n\n' +
+      '<form action="https://evil.example/x"><input name="q"><button formaction="https://evil.example/y">Go</button></form>';
     const html = renderMarkdown(md);
     const el = dom(html);
+    // Positive check, so the test can't pass on empty output.
+    const link = [...el.querySelectorAll("a")].find((a) => a.textContent === "x");
+    expect(link).toBeDefined();
     expect(el.querySelector("script")).toBeNull();
+    expect(el.querySelector("form, input, button, textarea, select")).toBeNull();
+    expect(html).not.toContain("evil.example");
     expect(el.querySelector("[onerror]")).toBeNull();
     expect(html).not.toContain("onerror");
     for (const a of el.querySelectorAll("a")) {

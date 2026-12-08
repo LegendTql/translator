@@ -133,12 +133,19 @@ async function copy(button: HTMLButtonElement, formatted: boolean): Promise<void
   const { markdown, html } = copyPayloads(state.output);
   try {
     await (formatted ? api.copyFormatted(html, markdown) : api.copyMarkdown(markdown));
-    const label = button.textContent;
-    button.textContent = "Copied";
-    setTimeout(() => (button.textContent = label), 1000);
+    flashCopied(button);
   } catch (err) {
     console.error("copy failed:", err);
   }
+}
+
+// The original label is stored once, so a second copy within 1 s doesn't restore "Copied".
+const copiedTimers = new Map<HTMLButtonElement, ReturnType<typeof setTimeout>>();
+function flashCopied(button: HTMLButtonElement): void {
+  button.dataset.label ??= button.textContent ?? "";
+  clearTimeout(copiedTimers.get(button));
+  button.textContent = "Copied";
+  copiedTimers.set(button, setTimeout(() => (button.textContent = button.dataset.label ?? ""), 1000));
 }
 
 const settings = () => openSettings().catch((err) => console.error("settings failed:", err));

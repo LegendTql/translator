@@ -38,7 +38,12 @@ function replaceImages(root: DocumentFragment): void {
 
 export function renderMarkdown(md: string): string {
   const raw = marked.parse(md) as string;
-  const frag = purify().sanitize(raw, { RETURN_DOM_FRAGMENT: true });
+  const frag = purify().sanitize(raw, {
+    RETURN_DOM_FRAGMENT: true,
+    // Forms would navigate the app window to a remote page, bypassing the opener.
+    FORBID_TAGS: ["form", "input", "button", "textarea", "select", "option"],
+    FORBID_ATTR: ["action", "formaction"],
+  });
   if (!frag) return "";
   replaceImages(frag);
   for (const a of frag.querySelectorAll("a")) a.setAttribute("data-external", "");
