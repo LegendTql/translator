@@ -178,6 +178,24 @@ describe("state", () => {
     expect(s.lastOk).toEqual({ text: "hello", source: "en", target: "zh-Hans", engine: "claude" });
   });
 
+  it("done_after_edit_does_not_stamp_new_text_as_last_ok", () => {
+    const s0 = inFlight();
+    const [s1] = run(s0, input("hello world"), { type: "translation", seq: s0.seq, update: { kind: "done" } });
+    expect(s1.lastOk).toEqual({ text: "hello", source: "en", target: "zh-Hans", engine: "claude" });
+    const [, fx] = run(s1, { type: "debounceFired" }, { type: "detected", detection: det("en", ["en", "zh"]) },
+      { type: "resolved", target: "zh-Hans" });
+    expect(fx).toMatchObject([{ type: "translate", text: "hello world" }]);
+  });
+
+  it("done_after_cycle_source_does_not_stamp_new_source_as_last_ok", () => {
+    const s0 = inFlight();
+    const [s1, fx1] = run(s0, { type: "cycleSource" }, { type: "translation", seq: s0.seq, update: { kind: "done" } });
+    expect(fx1).toEqual([]);
+    expect(s1.lastOk).toEqual({ text: "hello", source: "en", target: "zh-Hans", engine: "claude" });
+    const [, fx] = update(s1, { type: "resolved", target: "zh-Hans" });
+    expect(fx).toMatchObject([{ type: "translate", source: { kind: "lang", lang: "zh" } }]);
+  });
+
   it("error_after_chunks_keeps_partial_output", () => {
     let s = inFlight();
     s = run(s, { type: "translation", seq: s.seq, update: { kind: "chunk", text: "你" } },

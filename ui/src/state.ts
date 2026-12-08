@@ -9,6 +9,7 @@ export interface State {
   output: string; truncated: boolean; notices: string[]; error: string | null; busy: boolean;
   view: "rendered" | "markdown";
   lastOk: { text: string; source: string; target: string; engine: string } | null;
+  inFlight: { text: string; source: string; target: string; engine: string } | null;
 }
 export type Event =
   | { type: "input"; text: string; replacedAll: boolean } | { type: "debounceFired" } | { type: "translateNow" }
@@ -28,7 +29,7 @@ export function initial(engines: string[], engine: string): State {
     source: null, sourceManual: false, target: null, targetManual: false,
     engine, engines,
     output: "", truncated: false, notices: [], error: null, busy: false,
-    view: "rendered", lastOk: null,
+    view: "rendered", lastOk: null, inFlight: null,
   };
 }
 
@@ -46,7 +47,7 @@ function translate(s: State): [State, Effect[]] {
   }
   const seq = s.seq + 1;
   return [
-    { ...s, seq, busy: true, output: "", truncated: false, notices: [], error: null, lastOk: null },
+    { ...s, seq, busy: true, output: "", truncated: false, notices: [], error: null, lastOk: null, inFlight: req },
     [{ type: "translate", seq, text: s.text, source, target: s.target, engine: s.engine }],
   ];
 }
@@ -71,7 +72,7 @@ export function update(s: State, e: Event): [State, Effect[]] {
           {
             ...s, text: e.text, seq: s.seq + 1, detection: null, source: null, target: null,
             sourceManual: false, targetManual: false,
-            output: "", truncated: false, notices: [], error: null, busy: false, lastOk: null,
+            output: "", truncated: false, notices: [], error: null, busy: false, lastOk: null, inFlight: null,
           },
           [{ type: "cancel" }, { type: "cancelDebounce" }],
         ];
@@ -122,10 +123,9 @@ export function update(s: State, e: Event): [State, Effect[]] {
         case "notice": return [{ ...s, notices: [...s.notices, u.text] }, []];
         case "done":
           return [{
-            ...s, busy: false,
-            lastOk: { text: s.text, source: sourceKey(s.source), target: s.target ?? "", engine: s.engine },
+            ...s, busy: false, lastOk: s.inFlight, inFlight: null,
           }, []];
-        case "error": return [{ ...s, busy: false, error: u.message, lastOk: null }, []];
+        case "error": return [{ ...s, busy: false, error: u.message, lastOk: null, inFlight: null }, []];
       }
     }
   }
