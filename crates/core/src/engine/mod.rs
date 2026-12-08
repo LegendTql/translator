@@ -1,5 +1,7 @@
 //! Shared engine contract: ids, requests, chunks, errors, HTTP helpers.
 
+pub mod anthropic;
+pub mod openai;
 pub mod prompt;
 pub mod sse;
 
@@ -14,6 +16,8 @@ use serde::Serialize;
 
 use crate::{SourceChoice, TargetLang};
 
+pub use anthropic::ClaudeEngine;
+pub use openai::OpenAiEngine;
 pub use prompt::system_prompt;
 pub use sse::sse_events;
 
