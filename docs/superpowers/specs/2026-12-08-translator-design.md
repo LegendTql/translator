@@ -58,7 +58,8 @@ fixes it.
   GitHub Actions `windows-latest` runner).
 - Dev machine has Node 18.19; current Vite/Tauri CLI tooling needs Node ≥ 20,
   so a newer Node (e.g. via nvm) is required. Rust toolchain is present.
-- Every engine requires the user's own API key; the app ships with none.
+- Cloud engines require the user's own API key; the app ships with none.
+  (A local OpenAI-compatible server such as Ollama may need no key.)
 
 ## 4. Approaches considered
 
@@ -107,10 +108,17 @@ quality is the riskiest part of the design.
 
 ### 5.3 Language detection (user agreed: local)
 - Library: `lingua` (Rust crate), run in the Rust core.
-- The detector is built only from the languages that appear in the pair rules
-  plus the fallback target(s). Restricting the candidate set makes short-text
-  detection much more accurate and keeps memory low. It is rebuilt when
-  settings change.
+- The detector is built only from the **recognized languages**: every
+  language in the pair rules, both fallback targets, plus an editable
+  "also recognize" list in settings (empty by default). Restricting the
+  candidate set makes short-text detection much more accurate and keeps
+  memory low. It is rebuilt when settings change.
+- Consequence: the fallback target only fires for languages the user has put
+  in "also recognize" (e.g. add French to get French → English). With the
+  first-run defaults (en/es only) every input is classed as English or
+  Spanish. This is deliberate: accuracy on the user's own languages beats
+  recognizing languages they rarely see. Settings explain this next to the
+  list.
 - Detection returns a ranked list of candidates with confidence values; the
   top one is used, the rest feed the Ctrl+L override.
 
@@ -127,13 +135,28 @@ Resolution: `target = rules[source] ?? (source == fallback_target ? fallback_tar
 
 ### 5.5 Keyboard override (user agreed)
 - **Ctrl+L** cycles the *source* language through the detector's ranked
-  candidates (then the remaining configured languages). The target is
+  candidates, i.e. all recognized languages (§5.3) in confidence order,
+  wrapping around. The target is
   re-resolved from the rules, and the text is re-translated immediately.
 - The status bar marks a manual choice, e.g. `Spanish (manual) → English`.
 - The override holds while the user edits the same text; it resets when the
   input is cleared or fully replaced (e.g. select-all + paste).
 - Choosing a target from the dropdown is also an override with the same
   lifetime.
+
+### 5.5a Language codes
+- **Source languages are base languages** (what Lingua detects): `en`, `es`,
+  `zh`, `pt`, … identified by ISO 639-1.
+- **Targets are base language + optional variant**, a separate type, using
+  BCP-47-style tags: e.g. `en-US`, `en-GB`, `pt-BR`, `pt-PT`, `zh-Hans`,
+  `zh-Hant`. The target dropdown lists the variants for languages that have
+  them; others are plain (`es`, `fr`).
+- Defaults where a variant is needed: `zh-Hans`, `en-US`, `pt-BR`.
+- Rule matching uses the source base language; the "already in fallback
+  language" check compares base languages (`en` vs `en-US`).
+- Each engine maps the target tag to its own code (DeepL `EN-US`/`ZH-HANS`,
+  Google `zh-CN`/`zh-TW`, LLMs get a plain-English name such as
+  "Simplified Chinese").
 
 ### 5.6 Other shortcuts
 - Ctrl+Enter: translate now.
@@ -149,7 +172,7 @@ backends emit one chunk). v1 backends (builder's call, see §6):
 | Engine | Notes |
 |---|---|
 | Claude (Anthropic Messages API) | Streaming. Model configurable; default `claude-haiku-5-5` (fast and cheap for short text). |
-| OpenAI-compatible Chat Completions | Streaming. Configurable base URL + model, so it also covers DeepSeek, OpenRouter, local Ollama, etc. |
+| OpenAI-compatible Chat Completions | Streaming. The user can add **several named profiles** (e.g. "OpenAI", "DeepSeek", "Ollama"), each with its own base URL, model and optional API key. Each profile is a separate entry in the engine dropdown and Ctrl+E cycle. |
 | Google Cloud Translation (v2 Basic, API key) | Official API, not the website. Non-streaming. |
 | DeepL API (Free and Pro endpoints) | Non-streaming. |
 
@@ -165,14 +188,17 @@ invalid key (401/403), rate limit (429), network failure.
 
 ### 5.8 Settings
 - Settings window (or panel): pair rules editor (add/remove/reorder rows of
-  two language dropdowns), fallback targets, default engine, per-engine
-  config (key, model, base URL), debounce delay.
+  two language dropdowns), fallback targets, "also recognize" languages,
+  default engine, per-engine config (key, model, base URL; add/remove
+  OpenAI-compatible profiles), debounce delay.
 - Non-secret settings: JSON at `%APPDATA%\<app>\settings.json`
   (Tauri app-config dir), versioned for future migration.
 - API keys: OS credential store via the `keyring` crate (Windows Credential
-  Manager; Secret Service on Linux during development). Never logged.
-- First run: sensible defaults (`en → es`, `es → en`, fallback `en`,
-  alt fallback `es`) and a prompt to add at least one API key.
+  Manager; Secret Service on Linux during development), one entry per engine
+  or profile, keyed by a stable profile id. Never logged.
+- First run: sensible defaults (`en → es`, `es → en`, fallback `en-US`,
+  alt fallback `es`, "also recognize" empty) and a prompt to set up at least
+  one engine.
 - Last-used engine and window size/position are remembered.
 
 ### 5.9 Architecture
@@ -212,7 +238,10 @@ core and add features later.
 **Claude's calls (user may override):** one target per source in v1; the
 four v1 engines and default Claude model; debounce-plus-Ctrl+Enter trigger
 timing; specific shortcuts; `fallback_target_alt`; credential-store key
-storage; first-run defaults.
+storage; first-run defaults; the "also recognize" list (detector covers only
+configured languages, so the fallback needs it); regional target variants
+with defaults `zh-Hans`/`en-US`/`pt-BR`; multiple named OpenAI-compatible
+profiles with optional keys.
 
 **Left to the builder:** frontend framework (plain TS, Svelte, React, …) and
 styling; app name and icon; crate/package layout; exact error wording;
