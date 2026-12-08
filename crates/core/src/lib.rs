@@ -1,6 +1,7 @@
 pub mod detect;
 pub mod lang;
 pub mod md;
+pub mod protect;
 pub mod resolve;
 pub mod settings;
 
