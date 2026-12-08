@@ -11,6 +11,8 @@ use super::{
 
 const NAME: &str = "Claude";
 const API_VERSION: &str = "2023-06-01";
+/// Room for a full 20,000-character input; claude-haiku-5-5 allows up to 128K output tokens.
+const MAX_TOKENS: u32 = 32_000;
 
 pub struct ClaudeEngine {
     pub base_url: String,
@@ -39,7 +41,7 @@ impl Translator for ClaudeEngine {
         // No `temperature`: current Claude models reject non-default sampling values.
         let body = json!({
             "model": self.model,
-            "max_tokens": 8192,
+            "max_tokens": MAX_TOKENS,
             "stream": true,
             "system": system_prompt(req.source, req.target),
             "messages": [{ "role": "user", "content": req.text }],

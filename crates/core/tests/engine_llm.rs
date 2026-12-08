@@ -83,7 +83,8 @@ async fn claude_streams_text() {
         serde_json::from_slice(&server.received_requests().await.unwrap()[0].body).unwrap();
     assert_eq!(body["model"], "claude-haiku-5-5");
     assert_eq!(body["stream"], true);
-    assert_eq!(body["max_tokens"], 8192);
+    // Room for a full 20,000-char input: claude-haiku-5-5 allows 128K output; capped at 32000.
+    assert_eq!(body["max_tokens"], 32000);
     assert!(body["system"].as_str().unwrap().contains("into Simplified Chinese"));
     assert_eq!(body["messages"][0]["role"], "user");
     assert_eq!(body["messages"][0]["content"], "hello");
