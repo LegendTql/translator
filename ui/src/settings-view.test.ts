@@ -15,6 +15,11 @@ const base: Settings = {
   openai_profiles: [],
   proxy_url: null,
   auto_copy: true,
+  theme_mode: "system",
+  accent: "#0A64D6",
+  ui_font: "",
+  code_font: "",
+  font_size: 14,
 };
 
 describe("addRule", () => {
@@ -48,6 +53,11 @@ describe("rowsToSettings", () => {
     openai_profiles: [{ id: "p1", name: " Local ", base_url: " http://x/v1 ", model: " m " }],
     proxy_url: " http://127.0.0.1:7890 ",
     auto_copy: false,
+    theme_mode: "dark",
+    accent: "#6e56cf",
+    ui_font: " Segoe UI ",
+    code_font: "",
+    font_size: 18,
   };
   it("overlays the edited fields and keeps the rest of the base", () => {
     const s = rowsToSettings(base, rows);
@@ -58,6 +68,14 @@ describe("rowsToSettings", () => {
     expect(s.default_engine).toBe("deepl");
     expect(s.debounce_ms).toBe(900);
     expect(s.auto_copy).toBe(false);
+    expect(s.theme_mode).toBe("dark");
+    expect(s.accent).toBe("#6e56cf");
+    expect(s.font_size).toBe(18);
+  });
+  it("trims the font names and clamps the text size", () => {
+    expect(rowsToSettings(base, rows).ui_font).toBe("Segoe UI");
+    expect(rowsToSettings(base, { ...rows, font_size: 40 }).font_size).toBe(20);
+    expect(rowsToSettings(base, { ...rows, font_size: 3 }).font_size).toBe(12);
   });
   it("trims text fields", () => {
     const s = rowsToSettings(base, rows);
@@ -103,7 +121,7 @@ describe("defaultEngineChoices", () => {
 });
 
 describe("rowsToSettings extras", () => {
-  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", deepseek_model: "d", openai_profiles: [], proxy_url: null, auto_copy: true };
+  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", deepseek_model: "d", openai_profiles: [], proxy_url: null, auto_copy: true, theme_mode: "system" as const, accent: "#0A64D6", ui_font: "", code_font: "", font_size: 14 };
   it("drops keys_set from the payload", () => {
     const s = rowsToSettings({ ...base, keys_set: { claude: true } }, rows);
     expect("keys_set" in s).toBe(false);

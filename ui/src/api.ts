@@ -22,6 +22,14 @@ export interface Settings {
   proxy_url: string | null;
   /** Copy the Markdown result when a translation finishes. */
   auto_copy: boolean;
+  theme_mode: "system" | "light" | "dark";
+  /** `#RRGGBB`. */
+  accent: string;
+  /** Font family names; empty means the bundled Inter / JetBrains Mono. */
+  ui_font: string;
+  code_font: string;
+  /** Text size in px, 12–20. */
+  font_size: number;
 }
 export interface SettingsDto extends Settings { keys_set: Record<string, boolean> }
 export interface Languages {
@@ -43,6 +51,8 @@ export const resolve = (source: SourceChoice) => invoke<string>("resolve", { sou
 export const translate = (seq: number, engine: string, text: string, source: SourceChoice, target: string) =>
   invoke<void>("translate", { seq, engine, text, source, target });
 export const cancel = () => invoke<void>("cancel");
+/** Installed font family names, sorted and deduplicated. */
+export const listFonts = () => invoke<string[]>("list_fonts");
 export const setLastEngine = (engine: string) => invoke<void>("set_last_engine", { engine });
 
 export function onTranslation(cb: (seq: number, u: Update) => void): Promise<UnlistenFn> {

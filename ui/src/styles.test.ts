@@ -2,6 +2,7 @@
 /// <reference types="vite/client" />
 import css from "./styles.css?raw";
 import { describe, expect, it } from "vitest";
+import { CODE_FALLBACK, DEFAULT_ACCENT, UI_FALLBACK, accentPalette } from "./theme";
 
 /** The custom properties declared in the first block after `marker`. */
 function vars(marker: string): Record<string, string> {
@@ -18,6 +19,22 @@ function rule(selector: string): string {
   return m![2];
 }
 
+/** All declarations of the top-level or nested rule whose selector is exactly `selector` (custom properties). */
+function block(selector: string): Record<string, string> {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const m = [...plain.matchAll(/([^{}@]+?)\s*\{([^{}]*)\}/g)].find((r) => r[1].trim() === selector);
+  expect(m, `rule ${selector}`).toBeDefined();
+  return Object.fromEntries([...m![2].matchAll(/([\w-]+):\s*([^;]+);/g)].map((d) => [d[1], d[2].trim()]));
+}
+
+/** Follows `var(--x)` references through `v` until a literal value. */
+function resolve(v: Record<string, string>, name: string): string {
+  let value = v[name];
+  for (let i = 0; i < 10 && value?.startsWith("var("); i++) value = v[value.slice(4, -1).trim()];
+  expect(value, name).toBeDefined();
+  return value;
+}
+
 const luminance = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -31,9 +48,30 @@ describe("styles.css", () => {
   for (const [theme, marker] of [["light", ":root {"], ["dark", "(prefers-color-scheme: dark)"]]) {
     it(`${theme}: primary button text is at least 4.5:1, also on hover`, () => {
       const v = { ...vars(":root {"), ...vars(marker) };
-      for (const bg of ["--accent", "--accent-hover"]) {
+      for (const bg of ["--accent-strong", "--accent-hover"]) {
         expect(contrast(v["--on-accent"], v[bg]), `${theme} ${bg} ${v[bg]}`).toBeGreaterThanOrEqual(4.5);
       }
+      expect(rule("button.primary")).toMatch(/background:\s*var\(--accent-strong\);/);
+      expect(rule("button.primary:hover:not(:disabled)")).toMatch(/background:\s*var\(--accent-hover\);/);
+    });
+
+    it(`${theme}: links are 4.5:1 and focus rings 3:1 on the card, output, sheet and groups; badge text 4.5:1`, () => {
+      const v = { ...vars(":root {"), ...vars(marker) };
+      for (const surface of ["--card", "--output-bg", "--sheet-bg", "--group-bg", "--control-bg", "--foot-bg"]) {
+        expect(contrast(resolve(v, "--link"), v[surface]), `${theme} link on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(resolve(v, "--focus"), v[surface]), `${theme} focus on ${surface}`).toBeGreaterThanOrEqual(3);
+      }
+      expect(contrast(resolve(v, "--badge-fg"), resolve(v, "--badge-bg")), `${theme} badge`).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it(`${theme}: links, focus, badge and input tint follow the accent`, () => {
+      const v = vars(marker);
+      const suffix = theme === "dark" ? "-dark" : "";
+      expect(v["--link"]).toBe(theme === "dark" ? "var(--accent-on-dark)" : "var(--accent)");
+      expect(v["--focus"]).toBe(v["--link"]);
+      expect(v["--badge-bg"]).toBe(`var(--accent-badge-bg${suffix})`);
+      expect(v["--badge-fg"]).toBe(`var(--accent-badge-fg${suffix})`);
+      expect(v["--input-focus-bg"]).toBe(`var(--accent-tint${suffix})`);
     });
 
     it(`${theme}: the close button's hover glyph is at least 4.5:1`, () => {
@@ -99,5 +137,49 @@ describe("styles.css", () => {
     expect(rule(".bar .win")).toMatch(/border-radius:\s*50%;/);
     expect(rule(".bar .win.close:hover:not(:disabled)")).toMatch(/background:\s*var\(--close-hover\);/);
     expect(rule(".bar .win.close:hover:not(:disabled)")).toMatch(/color:\s*var\(--on-close\);/);
+  });
+
+  it("the accent defaults are the default accent's derived palette, so applying the theme changes nothing", () => {
+    const v = vars(":root {");
+    for (const [k, value] of Object.entries(accentPalette(DEFAULT_ACCENT))) expect(v[k], k).toBe(value);
+    // Dark mode does not redefine the accent inputs; it only maps them.
+    for (const k of Object.keys(accentPalette(DEFAULT_ACCENT))) expect(vars("(prefers-color-scheme: dark)")[k], k).toBeUndefined();
+  });
+
+  it("an explicit theme overrides prefers-color-scheme", () => {
+    const media = css.slice(css.indexOf("@media (prefers-color-scheme: dark)"));
+    expect(media).toMatch(/^@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\) \{/);
+    const systemDark = block(':root:not([data-theme="light"])');
+    const forcedDark = block(':root[data-theme="dark"]');
+    // The same dark palette in both places.
+    expect(forcedDark).toEqual(systemDark);
+    expect(forcedDark["color-scheme"]).toBe("dark");
+    expect(block(':root[data-theme="light"]')["color-scheme"]).toBe("light");
+    expect(vars(":root {")["--fg"]).toBe("#1d1d1f");
+  });
+
+  it("fonts come from --font-ui / --font-code with the bundled stacks as defaults", () => {
+    const v = vars(":root {");
+    expect(v["--font-ui"]).toBe(UI_FALLBACK);
+    expect(v["--font-code"]).toBe(CODE_FALLBACK);
+    expect(css).not.toMatch(/--sans|--mono/);
+    expect(rule("body")).toMatch(/font:\s*calc\(14 \* var\(--px\)\)\/1\.5 var\(--font-ui\);/);
+    expect(rule(".input")).toMatch(/font:\s*calc\(15 \* var\(--px\)\)\/1\.6 var\(--font-code\);/);
+    expect(rule(".output code, .output pre")).toMatch(/font-family:\s*var\(--font-code\);/);
+  });
+
+  it("every font size scales with --font-size; the default 14 px keeps today's sizes", () => {
+    const v = vars(":root {");
+    expect(v["--font-size"]).toBe("14px");
+    expect(v["--px"]).toBe("calc(var(--font-size) / 14)");
+    const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const sizes = [...plain.matchAll(/(?<![\w-])font(?:-size)?:\s*([^;]+);/g)].map((m) => m[1]);
+    expect(sizes.length).toBeGreaterThan(15);
+    for (const s of sizes) {
+      if (/^(inherit|[\d.]+em)$/.test(s)) continue;
+      expect(s, s).toMatch(/^calc\(\d+ \* var\(--px\)\)/);
+    }
+    expect(rule(".output")).toMatch(/font-size:\s*calc\(15 \* var\(--px\)\);/);
+    expect(rule("button, select")).toMatch(/font-size:\s*calc\(12 \* var\(--px\)\);/);
   });
 });

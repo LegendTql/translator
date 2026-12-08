@@ -41,6 +41,21 @@ pub struct Settings {
     /// Copy the Markdown result to the clipboard when a translation finishes.
     #[serde(default = "default_auto_copy")]
     pub auto_copy: bool,
+    /// `"system"`, `"light"` or `"dark"`.
+    #[serde(default = "default_theme_mode")]
+    pub theme_mode: String,
+    /// `#RRGGBB`; the UI derives button, hover, link and badge colours from it.
+    #[serde(default = "default_accent")]
+    pub accent: String,
+    /// Interface font family; empty means the bundled Inter.
+    #[serde(default)]
+    pub ui_font: String,
+    /// Font family for the input and code; empty means the bundled JetBrains Mono.
+    #[serde(default)]
+    pub code_font: String,
+    /// Text size in px, 12–20.
+    #[serde(default = "default_font_size")]
+    pub font_size: u32,
 }
 
 impl std::fmt::Debug for Settings {
@@ -59,6 +74,11 @@ impl std::fmt::Debug for Settings {
             openai_profiles,
             proxy_url,
             auto_copy,
+            theme_mode,
+            accent,
+            ui_font,
+            code_font,
+            font_size,
         } = self;
         f.debug_struct("Settings")
             .field("version", version)
@@ -73,6 +93,11 @@ impl std::fmt::Debug for Settings {
             .field("openai_profiles", openai_profiles)
             .field("proxy_url", &proxy_url.as_deref().map(redact_proxy))
             .field("auto_copy", auto_copy)
+            .field("theme_mode", theme_mode)
+            .field("accent", accent)
+            .field("ui_font", ui_font)
+            .field("code_font", code_font)
+            .field("font_size", font_size)
             .finish()
     }
 }
@@ -93,6 +118,14 @@ pub enum SettingsError {
     EmptyDeepSeekModel,
     #[error("Proxy must start with http://, https:// or socks5://")]
     InvalidProxy,
+    #[error("Theme must be system, light or dark")]
+    InvalidThemeMode,
+    #[error("Accent must be a colour like #0A64D6")]
+    InvalidAccent,
+    #[error("Text size must be between 12 and 20")]
+    FontSizeOutOfRange,
+    #[error("Font name contains characters that aren't allowed")]
+    InvalidFontName,
     #[error("Could not write settings: {0}")]
     Io(String),
 }
@@ -105,6 +138,32 @@ fn default_auto_copy() -> bool {
 
 fn default_deepseek_model() -> String {
     "deepseek-chat".into()
+}
+
+fn default_theme_mode() -> String {
+    "system".into()
+}
+
+fn default_accent() -> String {
+    "#0A64D6".into()
+}
+
+fn default_font_size() -> u32 {
+    14
+}
+
+/// Longest font family name accepted, in characters.
+pub const FONT_NAME_MAX: usize = 100;
+
+/// A font family name the UI can safely put in a CSS value: at most [`FONT_NAME_MAX`]
+/// characters, no control characters and none of `; { } <`. Empty means the bundled default.
+pub fn is_valid_font_name(name: &str) -> bool {
+    name.chars().count() <= FONT_NAME_MAX
+        && !name.chars().any(|c| c.is_control() || matches!(c, ';' | '{' | '}' | '<'))
+}
+
+fn is_hex_colour(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 impl Default for Settings {
@@ -129,6 +188,11 @@ impl Default for Settings {
             openai_profiles: Vec::new(),
             proxy_url: None,
             auto_copy: default_auto_copy(),
+            theme_mode: default_theme_mode(),
+            accent: default_accent(),
+            ui_font: String::new(),
+            code_font: String::new(),
+            font_size: default_font_size(),
         }
     }
 }
@@ -157,6 +221,18 @@ impl Settings {
             if !["http://", "https://", "socks5://"].iter().any(|s| lower.starts_with(s)) {
                 return Err(SettingsError::InvalidProxy);
             }
+        }
+        if !["system", "light", "dark"].contains(&self.theme_mode.as_str()) {
+            return Err(SettingsError::InvalidThemeMode);
+        }
+        if !is_hex_colour(&self.accent) {
+            return Err(SettingsError::InvalidAccent);
+        }
+        if !(12..=20).contains(&self.font_size) {
+            return Err(SettingsError::FontSizeOutOfRange);
+        }
+        if ![&self.ui_font, &self.code_font].iter().all(|f| is_valid_font_name(f)) {
+            return Err(SettingsError::InvalidFontName);
         }
         for p in &self.openai_profiles {
             if [&p.name, &p.base_url, &p.model].iter().any(|f| f.trim().is_empty()) {

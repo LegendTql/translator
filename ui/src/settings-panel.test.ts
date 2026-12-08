@@ -14,6 +14,11 @@ const dto = {
   openai_profiles: [],
   proxy_url: null as string | null,
   auto_copy: true,
+  theme_mode: "system" as "system" | "light" | "dark",
+  accent: "#0A64D6",
+  ui_font: "",
+  code_font: "",
+  font_size: 14,
   keys_set: { claude: false, google: false, deepseek: false, deepl: false },
 };
 
@@ -33,17 +38,27 @@ vi.mock("./api", () => ({
   ]),
   saveSettings: vi.fn(async () => undefined),
   setApiKey: vi.fn(async () => undefined),
+  listFonts: vi.fn(async () => ["Arial", "Cascadia Code", "Segoe UI", "Bad;Name"]),
 }));
 
 import * as api from "./api";
 import { openSettings } from "./settings-view";
+import { accentPalette } from "./theme";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
   document.body.replaceChildren();
+  document.documentElement.removeAttribute("data-theme");
+  document.documentElement.removeAttribute("style");
   vi.clearAllMocks();
 });
+
+const root = document.documentElement;
+const section = (title: string) => [...document.body.querySelectorAll("section")].find((s) => s.querySelector("h3")?.textContent === title)!;
+const fieldIn = (sec: HTMLElement, label: string) => [...sec.querySelectorAll("label.field, .field")].find((l) => l.querySelector("span")?.textContent === label) as HTMLElement;
+const buttonNamed = (name: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent === name)!;
+const esc = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 
 describe("settings panel", () => {
   it("renders the overlay with rules, default engine and key fields", async () => {
@@ -69,7 +84,7 @@ describe("settings panel", () => {
     const sheet = document.body.querySelector(".overlay > .settings-panel.sheet")!;
     expect(sheet).not.toBeNull();
     const titles = [...sheet.querySelectorAll("section > h3")].map((h) => h.textContent);
-    expect(titles).toEqual(["Pair rules", "Fallbacks", "Engines", "Network", "Behavior"]);
+    expect(titles).toEqual(["Appearance", "Pair rules", "Fallbacks", "Engines", "Network", "Behavior"]);
     for (const section of sheet.querySelectorAll("section")) expect(section.querySelector(":scope > .group"), section.textContent!).not.toBeNull();
     expect([...sheet.querySelectorAll(":scope > .actions button")].map((b) => b.textContent)).toEqual(["Cancel", "Save"]);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
@@ -130,5 +145,144 @@ describe("settings panel", () => {
     } finally {
       dto.proxy_url = null;
     }
+  });
+
+  describe("Appearance", () => {
+    it("renders colour mode, accent swatches, a custom colour, two font selects and the text size", async () => {
+      const closed = openSettings();
+      await tick();
+      const sec = section("Appearance");
+      const mode = sec.querySelector('[role="group"][aria-label="Colour mode"]')!;
+      expect([...mode.querySelectorAll("button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
+        ["System", "true"],
+        ["Light", "false"],
+        ["Dark", "false"],
+      ]);
+      const swatches = [...sec.querySelectorAll<HTMLInputElement>('input[type="radio"][name="accent"]')];
+      expect(swatches.map((r) => r.getAttribute("aria-label"))).toEqual(["Blue", "Violet", "Green", "Orange", "Pink", "Slate"]);
+      expect(swatches.map((r) => r.checked)).toEqual([true, false, false, false, false, false]);
+      const custom = sec.querySelector<HTMLInputElement>('input[type="color"]')!;
+      expect(custom.getAttribute("aria-label")).toBe("Custom accent colour");
+      expect(custom.value).toBe("#0a64d6");
+      const uiFont = fieldIn(sec, "Interface font").querySelector("select")!;
+      const codeFont = fieldIn(sec, "Code font").querySelector("select")!;
+      await tick();
+      // The default first, then the system families; names validate() would refuse are left out.
+      expect([...uiFont.options].map((o) => [o.value, o.textContent])).toEqual([
+        ["", "Default (Inter)"],
+        ["Arial", "Arial"],
+        ["Cascadia Code", "Cascadia Code"],
+        ["Segoe UI", "Segoe UI"],
+      ]);
+      expect(codeFont.options[0].textContent).toBe("Default (JetBrains Mono)");
+      expect(uiFont.value).toBe("");
+      const size = fieldIn(sec, "Text size").querySelector<HTMLInputElement>('input[type="range"]')!;
+      expect([size.min, size.max, size.step, size.value]).toEqual(["12", "20", "1", "14"]);
+      expect(fieldIn(sec, "Text size").querySelector("output")!.textContent).toBe("14");
+      esc();
+      await closed;
+    });
+
+    it("a change previews live; Cancel reverts to the saved theme", async () => {
+      const closed = openSettings();
+      await tick();
+      const sec = section("Appearance");
+      [...sec.querySelectorAll("button")].find((b) => b.textContent === "Dark")!.click();
+      expect(root.getAttribute("data-theme")).toBe("dark");
+      const violet = sec.querySelector<HTMLInputElement>('input[aria-label="Violet"]')!;
+      violet.click();
+      expect(root.style.getPropertyValue("--accent-strong")).toBe(accentPalette("#6E56CF")["--accent-strong"]);
+      expect(sec.querySelector<HTMLInputElement>('input[type="color"]')!.value).toBe("#6e56cf");
+      const size = sec.querySelector<HTMLInputElement>('input[type="range"]')!;
+      size.value = "18";
+      size.dispatchEvent(new Event("input"));
+      expect(root.style.getPropertyValue("--font-size")).toBe("18px");
+      expect(fieldIn(sec, "Text size").querySelector("output")!.textContent).toBe("18");
+      await tick();
+      const uiFont = fieldIn(sec, "Interface font").querySelector("select")!;
+      uiFont.value = "Segoe UI";
+      uiFont.dispatchEvent(new Event("change"));
+      expect(root.style.getPropertyValue("--font-ui")).toMatch(/^"Segoe UI", Inter,/);
+      buttonNamed("Cancel").click();
+      await closed;
+      expect(root.hasAttribute("data-theme")).toBe(false);
+      expect(root.style.getPropertyValue("--accent-strong")).toBe(accentPalette("#0A64D6")["--accent-strong"]);
+      expect(root.style.getPropertyValue("--font-size")).toBe("14px");
+      expect(root.style.getPropertyValue("--font-ui")).toBe("");
+      expect(api.saveSettings).not.toHaveBeenCalled();
+    });
+
+    it("Esc reverts too", async () => {
+      const closed = openSettings();
+      await tick();
+      [...section("Appearance").querySelectorAll("button")].find((b) => b.textContent === "Light")!.click();
+      expect(root.getAttribute("data-theme")).toBe("light");
+      esc();
+      await closed;
+      expect(root.hasAttribute("data-theme")).toBe(false);
+    });
+
+    it("a custom colour unchecks the presets, previews and is saved with the rest", async () => {
+      const closed = openSettings();
+      await tick();
+      const sec = section("Appearance");
+      const custom = sec.querySelector<HTMLInputElement>('input[type="color"]')!;
+      custom.value = "#7fd3ff";
+      custom.dispatchEvent(new Event("input"));
+      expect([...sec.querySelectorAll<HTMLInputElement>('input[name="accent"]')].some((r) => r.checked)).toBe(false);
+      expect(root.style.getPropertyValue("--accent-strong")).toBe(accentPalette("#7fd3ff")["--accent-strong"]);
+      [...sec.querySelectorAll("button")].find((b) => b.textContent === "Dark")!.click();
+      await tick();
+      const codeFont = fieldIn(sec, "Code font").querySelector("select")!;
+      codeFont.value = "Cascadia Code";
+      codeFont.dispatchEvent(new Event("change"));
+      buttonNamed("Save").click();
+      await closed;
+      expect(vi.mocked(api.saveSettings).mock.calls[0][0]).toMatchObject({
+        theme_mode: "dark",
+        accent: "#7fd3ff",
+        ui_font: "",
+        code_font: "Cascadia Code",
+        font_size: 14,
+      });
+      // Saved: the preview stays.
+      expect(root.getAttribute("data-theme")).toBe("dark");
+    });
+
+    it("shows the saved theme, keeping a saved font that is no longer installed", async () => {
+      Object.assign(dto, { theme_mode: "light", accent: "#BE185D", ui_font: "Gone Font", font_size: 17 });
+      try {
+        const closed = openSettings();
+        await tick();
+        await tick();
+        const sec = section("Appearance");
+        expect([...sec.querySelectorAll('[aria-label="Colour mode"] button')].find((b) => b.getAttribute("aria-pressed") === "true")!.textContent).toBe("Light");
+        expect(sec.querySelector<HTMLInputElement>('input[aria-label="Pink"]')!.checked).toBe(true);
+        const uiFont = fieldIn(sec, "Interface font").querySelector("select")!;
+        expect(uiFont.value).toBe("Gone Font");
+        expect(uiFont.options[1].value).toBe("Gone Font");
+        expect(fieldIn(sec, "Text size").querySelector("output")!.textContent).toBe("17");
+        esc();
+        await closed;
+        // Reverting means the saved theme, not the defaults.
+        expect(root.getAttribute("data-theme")).toBe("light");
+        expect(root.style.getPropertyValue("--font-size")).toBe("17px");
+      } finally {
+        Object.assign(dto, { theme_mode: "system", accent: "#0A64D6", ui_font: "", font_size: 14 });
+      }
+    });
+
+    it("if listing fonts fails, the selects offer only the default", async () => {
+      vi.mocked(api.listFonts).mockRejectedValueOnce("no fonts");
+      const closed = openSettings();
+      await tick();
+      await tick();
+      const sec = section("Appearance");
+      for (const label of ["Interface font", "Code font"]) {
+        expect(fieldIn(sec, label).querySelector("select")!.options, label).toHaveLength(1);
+      }
+      esc();
+      await closed;
+    });
   });
 });

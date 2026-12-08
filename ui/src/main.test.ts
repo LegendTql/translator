@@ -18,6 +18,11 @@ const settingsDto = {
   openai_profiles: [],
   proxy_url: null,
   auto_copy: true,
+  theme_mode: "system",
+  accent: "#0A64D6",
+  ui_font: "",
+  code_font: "",
+  font_size: 14,
   keys_set: { claude: true },
 };
 
@@ -40,6 +45,7 @@ vi.mock("./api", () => ({
   openExternal: vi.fn(async () => undefined),
   copyMarkdown: vi.fn(async () => undefined),
   copyFormatted: vi.fn(async () => undefined),
+  listFonts: vi.fn(async () => ["Arial"]),
 }));
 
 // The window's focus and resize callbacks, as main.ts registered them.
@@ -72,6 +78,7 @@ const flush = async () => {
 };
 
 let releaseSettings: () => void = () => {};
+let startupSettingsReads = 0;
 // The backend's progress events, as main.ts subscribed to them at startup.
 let emitUpdate: Parameters<typeof api.onTranslation>[0] = () => {};
 
@@ -111,11 +118,14 @@ beforeAll(async () => {
   // A stored share outside the allowed range is clamped when restored.
   localStorage.setItem("translator.split", "90");
   document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.indexOf("<script"));
+  // As index.html has it: the card stays hidden until the saved theme is applied.
+  document.documentElement.setAttribute("data-loading", "");
   // Hold startup inside its IPC round trips until the test has typed.
   vi.mocked(api.getSettings).mockImplementationOnce(
-    () => new Promise((r) => (releaseSettings = () => r(settingsDto as unknown as api.SettingsDto))),
+    () => new Promise((r) => (releaseSettings = () => r({ ...settingsDto, theme_mode: "dark", font_size: 16 } as unknown as api.SettingsDto))),
   );
   await import("./main");
+  startupSettingsReads = vi.mocked(api.getSettings).mock.calls.length;
   emitUpdate = vi.mocked(api.onTranslation).mock.calls[0][0];
 });
 
@@ -125,8 +135,15 @@ describe("main", () => {
     const input = document.getElementById("input") as HTMLTextAreaElement;
     input.value = "Hello world";
     input.dispatchEvent(new Event("input"));
+    expect(document.documentElement.hasAttribute("data-loading")).toBe(true);
     releaseSettings();
     await flush();
+    // The saved theme is applied before the card is shown.
+    expect(document.documentElement.hasAttribute("data-loading")).toBe(false);
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(document.documentElement.style.getPropertyValue("--font-size")).toBe("16px");
+    // One read at startup serves both the theme and the rest.
+    expect(startupSettingsReads).toBe(1);
     expect(api.translate).toHaveBeenCalledWith(expect.any(Number), "google-free", "Hello world", { kind: "lang", lang: "en" }, "zh-Hans");
   });
 
@@ -388,5 +405,10 @@ describe("main", () => {
     windowResized();
     await flush();
     expect(root.hasAttribute("data-maximized")).toBe(false);
+  });
+
+  it("index.html hides the card until the theme is applied", () => {
+    expect(html).toMatch(/<html lang="en" data-loading>/);
+    expect(css).toMatch(/html\[data-loading\] \.card \{ visibility: hidden; \}/);
   });
 });

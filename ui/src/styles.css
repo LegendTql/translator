@@ -1,6 +1,8 @@
 /* Mac-style floating card (spec 2026-12-08-mac-style-ui-design.md). Every colour is a custom property so the
    light and dark themes share all rules. Text pairs are at least 4.5:1 in both themes.
-   The window is frameless and transparent: the card is the window, inside a small transparent margin (--frame). */
+   The window is frameless and transparent: the card is the window, inside a small transparent margin (--frame).
+   Appearance (theme.ts) sets the --accent* inputs, --font-ui, --font-code and --font-size on <html>, and
+   data-theme="light"|"dark" to override prefers-color-scheme. The defaults below are what it sets for the defaults. */
 :root {
   --frame: 10px;
   --card-radius: 18px;
@@ -11,12 +13,21 @@
   --hair: #e4e4ea;
   --fg: #1d1d1f;
   --muted: #6e6e73;
-  --accent: #0a64d6;
-  --accent-hover: #084fa8;
+  /* Accent inputs: theme.ts accentPalette(); these are the default accent's values. */
+  --accent: #0a64d6; /* links and focus (light) */
+  --accent-strong: #0a64d6; /* primary buttons, both modes; white on it ≥ 4.5:1 */
+  --accent-hover: #0852af;
+  --accent-tint: rgba(10, 100, 214, 0.035);
+  --accent-badge-bg: #e7f0fb;
+  --accent-badge-fg: #0955b6;
+  --accent-on-dark: #4a96f7; /* links and focus (dark) */
+  --accent-tint-dark: rgba(74, 150, 247, 0.05);
+  --accent-badge-bg-dark: #183357;
+  --accent-badge-fg-dark: #92c0fa;
   --on-accent: #ffffff;
-  --link: #0a64d6;
-  --badge-bg: #e8f0fe;
-  --badge-fg: #0a4fb0;
+  --link: var(--accent);
+  --badge-bg: var(--accent-badge-bg);
+  --badge-fg: var(--accent-badge-fg);
   --output-bg: #fafafc;
   --foot-bg: #f4f4f7;
   --control-bg: #ffffff;
@@ -30,33 +41,37 @@
   --on-close: #ffffff;
   --error: #b3261e;
   --warn: #8a5300;
-  --focus: #0a64d6;
-  --input-focus-bg: rgba(10, 100, 214, 0.035);
+  --focus: var(--accent);
+  --input-focus-bg: var(--accent-tint);
   --grip: #c4c4cc;
   --scrim: rgba(28, 28, 36, 0.38);
   --sheet-bg: #f2f2f5;
   --sheet-shadow: 0 20px 50px rgba(20, 20, 30, 0.3);
   --group-bg: #ffffff;
   --group-hair: #e4e4ea;
-  --sans: Inter, "Segoe UI", system-ui, "Microsoft YaHei UI", "PingFang SC", sans-serif;
-  --mono: "JetBrains Mono", "Cascadia Mono", Consolas, "Microsoft YaHei UI", ui-monospace, monospace;
+  --font-ui: Inter, "Segoe UI", system-ui, "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --font-code: "JetBrains Mono", "Cascadia Mono", Consolas, "Microsoft YaHei UI", ui-monospace, monospace;
+  /* Text size (12–20). Every font size is written as calc(N * var(--px)): N px at the default 14. */
+  --font-size: 14px;
+  --px: calc(var(--font-size) / 14);
   color-scheme: light dark;
 }
 
+:root[data-theme="light"] { color-scheme: light; }
+
+/* Dark: from the system setting unless data-theme="light", or forced by data-theme="dark". The two blocks
+   must stay identical (styles.test.ts checks). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --card: #1e1e20;
     --card-border: #3a3a3d;
     --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
     --hair: #2e2e31;
     --fg: #f5f5f7;
     --muted: #a1a1a6;
-    --accent: #0a6cdb;
-    --accent-hover: #1a74de; /* white on it: 4.57:1 */
-    --on-accent: #ffffff;
-    --link: #4da3ff;
-    --badge-bg: #13304f;
-    --badge-fg: #9cc8ff;
+    --link: var(--accent-on-dark);
+    --badge-bg: var(--accent-badge-bg-dark);
+    --badge-fg: var(--accent-badge-fg-dark);
     --output-bg: #19191b;
     --foot-bg: #252528;
     --control-bg: #2c2c2f;
@@ -68,15 +83,48 @@
     --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
     --error: #ff7b72;
     --warn: #e5a93a;
-    --focus: #4da3ff;
-    --input-focus-bg: rgba(77, 163, 255, 0.05);
+    --focus: var(--accent-on-dark);
+    --input-focus-bg: var(--accent-tint-dark);
     --grip: #4a4a4f;
     --scrim: rgba(0, 0, 0, 0.55);
     --sheet-bg: #232326;
     --sheet-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
     --group-bg: #2c2c2f;
     --group-hair: #3d3d41;
+    color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --card: #1e1e20;
+  --card-border: #3a3a3d;
+  --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  --hair: #2e2e31;
+  --fg: #f5f5f7;
+  --muted: #a1a1a6;
+  --link: var(--accent-on-dark);
+  --badge-bg: var(--accent-badge-bg-dark);
+  --badge-fg: var(--accent-badge-fg-dark);
+  --output-bg: #19191b;
+  --foot-bg: #252528;
+  --control-bg: #2c2c2f;
+  --control-border: #48484c;
+  --control-hover: #36363a;
+  --code-bg: #2c2c30;
+  --seg-track: #2c2c2f;
+  --seg-on: #4a4a4f;
+  --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --error: #ff7b72;
+  --warn: #e5a93a;
+  --focus: var(--accent-on-dark);
+  --input-focus-bg: var(--accent-tint-dark);
+  --grip: #4a4a4f;
+  --scrim: rgba(0, 0, 0, 0.55);
+  --sheet-bg: #232326;
+  --sheet-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+  --group-bg: #2c2c2f;
+  --group-hair: #3d3d41;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -90,7 +138,7 @@ html, body {
 body {
   padding: var(--frame);
   color: var(--fg);
-  font: 14px/1.5 var(--sans);
+  font: calc(14 * var(--px))/1.5 var(--font-ui);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -100,7 +148,7 @@ button, select, textarea, input { font: inherit; color: inherit; }
 
 /* Controls: small rounded Mac buttons and pop-ups */
 button, select {
-  font-size: 12px;
+  font-size: calc(12 * var(--px));
   line-height: 1.4;
   padding: 5px 12px;
   background: var(--control-bg);
@@ -113,7 +161,7 @@ select { padding: 5px 8px; }
 button:hover:not(:disabled), select:hover { background-color: var(--control-hover); }
 button:disabled { opacity: 0.45; }
 
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); padding: 5px 14px; }
+button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); padding: 5px 14px; }
 button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 
 button.icon {
@@ -149,6 +197,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline-offset
   box-shadow: var(--card-shadow);
 }
 
+/* Until main.ts has applied the saved theme (at most 1 s): no flash of the default colours and fonts. */
+html[data-loading] .card { visibility: hidden; }
+
 /* Maximised (set by main.ts): the card fills the screen. */
 html[data-maximized] {
   --frame: 0px;
@@ -172,7 +223,7 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
 .logo { flex: none; color: var(--muted); pointer-events: none; }
 .badge {
   flex: none;
-  font-size: 13px;
+  font-size: calc(13 * var(--px));
   font-weight: 600;
   line-height: 1.4;
   padding: 4px 10px;
@@ -182,7 +233,7 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
   white-space: nowrap;
 }
 .hint, .busy, .label, .shortcuts {
-  font-size: 12px;
+  font-size: calc(12 * var(--px));
   color: var(--muted);
   white-space: nowrap;
 }
@@ -220,7 +271,7 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
   border: 0;
   background: transparent;
   color: var(--fg);
-  font: 15px/1.6 var(--mono);
+  font: calc(15 * var(--px))/1.6 var(--font-code);
 }
 .input::placeholder { color: var(--muted); opacity: 1; }
 .input:focus { outline: none; }
@@ -273,7 +324,7 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
   min-height: 0;
   overflow: auto;
   padding: 18px 22px;
-  font-size: 15px;
+  font-size: calc(15 * var(--px));
   line-height: 1.7;
   user-select: text;
 }
@@ -281,7 +332,7 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
 .output.placeholder { color: var(--muted); }
 
 /* Notices, errors and "(translation cut off)": a small line at the bottom of the output */
-.lines { flex: none; padding: 0 22px; font-size: 12px; }
+.lines { flex: none; padding: 0 22px; font-size: calc(12 * var(--px)); }
 .lines > :last-child:not(:empty) { margin-bottom: 8px; }
 .error, .truncated, .notices { margin: 0 0 4px; }
 .error { color: var(--error); }
@@ -335,8 +386,8 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
 .output hr { border: 0; border-top: 1px solid var(--hair); }
 
 .output code, .output pre {
-  font-family: var(--mono);
-  font-size: 13px;
+  font-family: var(--font-code);
+  font-size: calc(13 * var(--px));
   background: var(--code-bg);
 }
 .output code { padding: 1px 6px; border-radius: 5px; }
@@ -348,7 +399,7 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
 }
 .output pre code { padding: 0; background: none; font-size: inherit; border-radius: 0; }
 
-.output table { border-collapse: collapse; font-size: 14px; }
+.output table { border-collapse: collapse; font-size: calc(14 * var(--px)); }
 .output th, .output td { border: 1px solid var(--hair); padding: 4px 10px; text-align: left; }
 .output th { font-weight: 600; background: var(--code-bg); }
 
@@ -359,7 +410,7 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
   padding: 0;
   border-radius: 0;
   background: none;
-  font-size: 14px;
+  font-size: calc(14 * var(--px));
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -389,11 +440,11 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
   border: 1px solid var(--card-border);
   border-radius: 14px;
   box-shadow: var(--sheet-shadow);
-  font-size: 13px;
+  font-size: calc(13 * var(--px));
 }
-.settings-panel h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; text-align: center; }
-.settings-panel h3 { margin: 16px 0 6px 12px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
-.settings-panel h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.settings-panel h2 { margin: 0 0 10px; font-size: calc(15 * var(--px)); font-weight: 600; text-align: center; }
+.settings-panel h3 { margin: 16px 0 6px 12px; font-size: calc(11 * var(--px)); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.settings-panel h4 { margin: 0; font-size: calc(12 * var(--px)); font-weight: 600; color: var(--muted); }
 
 /* Inset grouped list: rows separated by hairlines */
 .settings-panel .group {
@@ -405,7 +456,7 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
 .settings-panel .group > * + *, .settings-panel .rules > * + *, .settings-panel .profiles > * + * { border-top: 1px solid var(--group-hair); }
 .settings-panel .rules, .settings-panel .profiles { padding: 0; }
 .settings-panel .rules:empty, .settings-panel .profiles:empty { display: none; }
-.settings-panel .help { color: var(--muted); font-size: 12px; }
+.settings-panel .help { color: var(--muted); font-size: calc(12 * var(--px)); }
 .settings-panel .row, .settings-panel .keyline { display: flex; align-items: center; gap: 8px; }
 .settings-panel .row.end { justify-content: flex-end; }
 .settings-panel .field { display: grid; grid-template-columns: 160px 1fr; align-items: center; gap: 10px; }
@@ -424,19 +475,41 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
   background: var(--sheet-bg);
   border-top: 1px solid var(--group-hair);
 }
-.settings-panel .error { margin-top: 10px; font-size: 12px; }
+.settings-panel .error { margin-top: 10px; font-size: calc(12 * var(--px)); }
 
 .settings-panel input {
   min-width: 0;
   padding: 5px 8px;
-  font-size: 12px;
+  font-size: calc(12 * var(--px));
   background: var(--control-bg);
   color: var(--fg);
   border: 1px solid var(--control-border);
   border-radius: 7px;
 }
 .settings-panel input::placeholder { color: var(--muted); opacity: 1; }
-.settings-panel button.link { padding: 0; background: none; border: none; color: var(--link); font-size: 12px; white-space: nowrap; }
+.settings-panel input[type="checkbox"], .settings-panel input[type="range"] { accent-color: var(--accent-strong); }
+
+/* Appearance: accent swatches (radio buttons), the custom colour and the text size slider */
+.settings-panel .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.settings-panel input.swatch {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
+  cursor: pointer;
+}
+/* Checked: a ring around the dot, so the choice doesn't rely on colour alone */
+.settings-panel input.swatch:checked { box-shadow: 0 0 0 2px var(--group-bg), 0 0 0 4px var(--swatch); }
+.settings-panel input.custom-accent { width: 32px; height: 24px; padding: 2px; cursor: pointer; }
+.settings-panel .range { display: flex; align-items: center; gap: 10px; }
+.settings-panel .range input { flex: 1; padding: 0; border: 0; background: none; }
+.settings-panel .range output { min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
+.settings-panel button.link { padding: 0; background: none; border: none; color: var(--link); font-size: calc(12 * var(--px)); white-space: nowrap; }
 .settings-panel button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
 
 @media (prefers-reduced-motion: reduce) {

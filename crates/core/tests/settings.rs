@@ -227,7 +227,7 @@ fn old_settings_without_new_fields_load() {
     let mut v = serde_json::to_value(Settings::default()).unwrap();
     let obj = v.as_object_mut().unwrap();
     // Later tasks add their fields here.
-    let new_fields: &[&str] = &["proxy_url", "auto_copy"];
+    let new_fields: &[&str] = &["proxy_url", "auto_copy", "theme_mode", "accent", "ui_font", "code_font", "font_size"];
     for field in new_fields {
         assert!(obj.remove(*field).is_some(), "{field} is not serialized");
     }
@@ -237,6 +237,11 @@ fn old_settings_without_new_fields_load() {
     assert_eq!(s.debounce_ms, 900);
     assert_eq!(s.proxy_url, None);
     assert!(s.auto_copy);
+    assert_eq!(s.theme_mode, "system");
+    assert_eq!(s.accent, "#0A64D6");
+    assert_eq!(s.ui_font, "");
+    assert_eq!(s.code_font, "");
+    assert_eq!(s.font_size, 14);
     assert!(!dir.path().join("settings.json.bad").exists());
 }
 
@@ -249,4 +254,114 @@ fn debug_output_redacts_the_proxy_password() {
         assert!(out.contains("user:***@host:1"), "{out}");
         assert!(format!("{d:#?}").contains("debounce_ms: 700"), "other fields still shown");
     }
+}
+
+#[test]
+fn appearance_defaults() {
+    let d = Settings::default();
+    assert_eq!(d.theme_mode, "system");
+    assert_eq!(d.accent, "#0A64D6");
+    assert_eq!(d.ui_font, "");
+    assert_eq!(d.code_font, "");
+    assert_eq!(d.font_size, 14);
+}
+
+#[test]
+fn theme_mode_accepts_system_light_dark_only() {
+    for m in ["system", "light", "dark"] {
+        let d = Settings { theme_mode: m.into(), ..Default::default() };
+        assert_eq!(d.validate(), Ok(()), "{m}");
+    }
+    for m in ["", "Dark", "auto", " light"] {
+        let d = Settings { theme_mode: m.into(), ..Default::default() };
+        let e = d.validate().unwrap_err();
+        assert_eq!(e, SettingsError::InvalidThemeMode, "{m:?}");
+        assert_eq!(e.to_string(), "Theme must be system, light or dark");
+    }
+}
+
+#[test]
+fn accent_must_be_a_six_digit_hex_colour() {
+    for a in ["#0A64D6", "#6e56cf", "#000000", "#FFFFFF"] {
+        let d = Settings { accent: a.into(), ..Default::default() };
+        assert_eq!(d.validate(), Ok(()), "{a}");
+    }
+    for a in ["", "0A64D6", "#0A64D", "#0A64D6F", "#GGGGGG", "#fff", "red", "#0A64D6;", " #0A64D6"] {
+        let d = Settings { accent: a.into(), ..Default::default() };
+        let e = d.validate().unwrap_err();
+        assert_eq!(e, SettingsError::InvalidAccent, "{a:?}");
+        assert_eq!(e.to_string(), "Accent must be a colour like #0A64D6");
+    }
+}
+
+#[test]
+fn font_size_must_be_12_to_20() {
+    for v in [12, 14, 20] {
+        let d = Settings { font_size: v, ..Default::default() };
+        assert_eq!(d.validate(), Ok(()), "{v}");
+    }
+    for v in [0, 11, 21, 200] {
+        let d = Settings { font_size: v, ..Default::default() };
+        let e = d.validate().unwrap_err();
+        assert_eq!(e, SettingsError::FontSizeOutOfRange, "{v}");
+        assert_eq!(e.to_string(), "Text size must be between 12 and 20");
+    }
+}
+
+#[test]
+fn font_names_accept_ordinary_family_names() {
+    for f in ["", "Segoe UI", "Microsoft YaHei UI", "微软雅黑", "Fira Code", "O'Reilly Sans", "Name \"quoted\"", "Back\\slash", &"x".repeat(100)] {
+        let d = Settings { ui_font: f.into(), code_font: f.into(), ..Default::default() };
+        assert_eq!(d.validate(), Ok(()), "{f:?}");
+    }
+}
+
+#[test]
+fn font_names_reject_characters_that_could_break_css() {
+    let long = "x".repeat(101);
+    for f in ["a;b", "a{b", "a}b", "a<b", "a\nb", "a\tb", "a\u{7f}b", "a\u{0}b", long.as_str()] {
+        for (ui, code) in [(f, ""), ("", f)] {
+            let d = Settings { ui_font: ui.into(), code_font: code.into(), ..Default::default() };
+            let e = d.validate().unwrap_err();
+            assert_eq!(e, SettingsError::InvalidFontName, "{f:?}");
+            assert_eq!(e.to_string(), "Font name contains characters that aren't allowed");
+        }
+    }
+}
+
+#[test]
+fn appearance_round_trips_through_save_and_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("settings.json");
+    let d = Settings {
+        theme_mode: "dark".into(),
+        accent: "#6E56CF".into(),
+        ui_font: "Segoe UI".into(),
+        code_font: "Cascadia Code".into(),
+        font_size: 18,
+        ..Default::default()
+    };
+    save(&p, &d).unwrap();
+    assert_eq!(load(&p), d);
+}
+
+#[test]
+fn a_tampered_font_name_in_the_file_falls_back_to_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("settings.json");
+    let mut v = serde_json::to_value(Settings::default()).unwrap();
+    v["ui_font"] = serde_json::json!("x\"; } body { display: none");
+    std::fs::write(&p, v.to_string()).unwrap();
+    assert_eq!(load(&p), Settings::default());
+    assert!(dir.path().join("settings.json.bad").exists());
+}
+
+#[test]
+fn is_valid_font_name_matches_validate() {
+    use translator_core::settings::is_valid_font_name;
+    assert!(is_valid_font_name("Segoe UI"));
+    assert!(is_valid_font_name(""));
+    assert!(!is_valid_font_name("a;b"));
+    assert!(!is_valid_font_name(&"é".repeat(101)));
+    assert!(is_valid_font_name(&"é".repeat(100)), "the limit counts characters, not bytes");
 }

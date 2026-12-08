@@ -9,6 +9,7 @@ import * as api from "./api";
 import { copyPayloads, renderMarkdown } from "./render";
 import { isSettingsOpen, openSettings } from "./settings-view";
 import { initial, statusText, update, type Effect, type Event, type State } from "./state";
+import { revealWithTheme } from "./theme";
 
 const NO_ENGINE = "Set up an engine in Settings (Ctrl+,) to start translating.";
 const STREAM_RENDER_MS = 100;
@@ -367,9 +368,12 @@ async function refreshEngines(): Promise<void> {
 }
 
 async function start(): Promise<void> {
+  // First: the card is hidden (data-loading) until the saved theme is applied, so it never flashes the defaults.
+  const saved = api.getSettings();
+  void revealWithTheme(saved);
   wire();
   await api.onTranslation((seq, u) => dispatch({ type: "translation", seq, update: u }));
-  const [settingsDto, languages, engines] = await Promise.all([api.getSettings(), api.listLanguages(), api.listEngines()]);
+  const [settingsDto, languages, engines] = await Promise.all([saved, api.listLanguages(), api.listEngines()]);
   langs = languages;
   debounceMs = settingsDto.debounce_ms;
   el.target.append(...langs.targets.map((t) => option(t.tag, t.name)));

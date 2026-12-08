@@ -1,11 +1,13 @@
 // Settings panel: an in-window modal overlay built with DOM APIs (all text via textContent / value).
 import * as api from "./api";
 import type { OpenAiProfile, Rule, Settings } from "./api";
+import { ACCENT_PRESETS, FONT_SIZE_MAX, FONT_SIZE_MIN, applyTheme, clampFontSize, isSafeFontName, type Theme } from "./theme";
 
 /** The editable part of Settings; everything else (version, last_engine) comes from the base. */
 export type SettingsRows = Pick<
   Settings,
-  "rules" | "fallback_target" | "fallback_target_alt" | "default_engine" | "debounce_ms" | "claude_model" | "deepseek_model" | "openai_profiles" | "proxy_url" | "auto_copy"
+  | "rules" | "fallback_target" | "fallback_target_alt" | "default_engine" | "debounce_ms" | "claude_model" | "deepseek_model" | "openai_profiles" | "proxy_url" | "auto_copy"
+  | "theme_mode" | "accent" | "ui_font" | "code_font" | "font_size"
 >;
 
 /** Appends a rule for the first source without one, targeting `fallback`; unchanged if all have one. */
@@ -51,7 +53,19 @@ export function rowsToSettings(base: Settings | api.SettingsDto, rows: SettingsR
       model: p.model.trim(),
     })),
     proxy_url: rows.proxy_url?.trim() || null,
+    ui_font: rows.ui_font.trim(),
+    code_font: rows.code_font.trim(),
+    font_size: clampFontSize(rows.font_size),
   };
+}
+
+const themeOf = (s: Theme): Theme => ({ theme_mode: s.theme_mode, accent: s.accent, ui_font: s.ui_font, code_font: s.code_font, font_size: s.font_size });
+
+/** Font select options: the bundled default, then the saved name if it is no longer installed, then the families. */
+export function fontChoices(families: string[], current: string, defaultLabel: string): [string, string][] {
+  const safe = families.filter((f) => f.trim() !== "" && isSafeFontName(f));
+  const missing = current !== "" && !safe.includes(current) ? [current] : [];
+  return [["", defaultLabel], ...[...missing, ...safe].map((f): [string, string] => [f, f])];
 }
 
 export const keyFieldPlaceholder = (hasKey: boolean): string => (hasKey ? "•••• set" : "");
@@ -104,14 +118,19 @@ export async function openSettings(opts: SettingsOptions = {}): Promise<void> {
   if (open) return;
   open = true;
   try {
+    // Reading the system fonts takes a moment: the sheet opens without waiting and the font lists fill in.
+    const fonts = api.listFonts().catch((err) => {
+      console.error("listing fonts failed:", err);
+      return [] as string[];
+    });
     const [dto, langs, engines] = await Promise.all([api.getSettings(), api.listLanguages(), api.listEngines()]);
-    await show(dto, langs, engines, opts);
+    await show(dto, langs, engines, fonts, opts);
   } finally {
     open = false;
   }
 }
 
-function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInfo[], opts: SettingsOptions): Promise<void> {
+function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInfo[], fonts: Promise<string[]>, opts: SettingsOptions): Promise<void> {
   return new Promise((resolve) => {
     const sources = langs.sources.map((s) => s.code);
     const sourceOpts = langs.sources.map((s): [string, string] => [s.code, s.name]);
@@ -129,7 +148,14 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       openai_profiles: dto.openai_profiles.map((p) => ({ ...p })),
       proxy_url: dto.proxy_url ?? null,
       auto_copy: dto.auto_copy,
+      theme_mode: dto.theme_mode,
+      accent: dto.accent,
+      ui_font: dto.ui_font,
+      code_font: dto.code_font,
+      font_size: dto.font_size,
     };
+    // What Cancel and Esc go back to: the theme as last saved.
+    let savedTheme = themeOf(dto);
     const hasKey = (id: string) => dto.keys_set[id] === true;
     const keys = { claude: keyRow("claude", hasKey("claude")), deepseek: keyRow("deepseek", hasKey("deepseek")), google: keyRow("google", hasKey("google")), deepl: keyRow("deepl", hasKey("deepl")) };
     const profileKeys = new Map<string, KeyRow>();
@@ -240,6 +266,72 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     const autoCopy = h("input", { type: "checkbox", checked: rows.auto_copy });
     autoCopy.addEventListener("change", () => (rows.auto_copy = autoCopy.checked));
 
+    // ---- Appearance: every change previews on the whole window at once ----
+    const preview = () => applyTheme(themeOf(rows));
+
+    const modes: [Theme["theme_mode"], string][] = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
+    const modeGroup = h("div", { className: "toggle", role: "group", ariaLabel: "Colour mode" });
+    const modeButtons = modes.map(([value, label]) =>
+      button(label, () => {
+        rows.theme_mode = value;
+        drawMode();
+        preview();
+      }),
+    );
+    modeGroup.append(...modeButtons);
+    const drawMode = () => modeButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(modes[i][0] === rows.theme_mode)));
+    drawMode();
+
+    const custom = h("input", { type: "color", className: "custom-accent", title: "Custom colour" });
+    custom.setAttribute("aria-label", "Custom accent colour");
+    const swatches = ACCENT_PRESETS.map((p) => {
+      const r = h("input", { type: "radio", name: "accent", value: p.hex, className: "swatch", title: p.name });
+      r.setAttribute("aria-label", p.name);
+      r.style.setProperty("--swatch", p.hex);
+      r.addEventListener("change", () => {
+        if (!r.checked) return;
+        rows.accent = p.hex;
+        drawAccent();
+        preview();
+      });
+      return r;
+    });
+    custom.addEventListener("input", () => {
+      rows.accent = custom.value;
+      drawAccent();
+      preview();
+    });
+    function drawAccent(): void {
+      swatches.forEach((r) => (r.checked = r.value.toLowerCase() === rows.accent.toLowerCase()));
+      custom.value = /^#[0-9a-f]{6}$/i.test(rows.accent) ? rows.accent.toLowerCase() : "#0a64d6";
+    }
+    drawAccent();
+    const accentRow = h("div", { className: "swatches" }, h("div", { className: "swatches", role: "radiogroup", ariaLabel: "Accent" }, ...swatches), custom);
+
+    const fontSelect = (key: "ui_font" | "code_font", defaultLabel: string) => {
+      const s = h("select");
+      const fill = (families: string[]) => {
+        s.replaceChildren(...fontChoices(families, rows[key], defaultLabel).map(([v, t]) => Object.assign(document.createElement("option"), { value: v, textContent: t })));
+        s.value = rows[key];
+      };
+      fill([]);
+      void fonts.then(fill);
+      s.addEventListener("change", () => {
+        rows[key] = s.value;
+        preview();
+      });
+      return s;
+    };
+
+    const sizeValue = h("output", { textContent: String(rows.font_size) });
+    const size = h("input", { type: "range", min: String(FONT_SIZE_MIN), max: String(FONT_SIZE_MAX), step: "1", value: String(rows.font_size) });
+    size.setAttribute("aria-label", "Text size");
+    size.addEventListener("input", () => {
+      rows.font_size = clampFontSize(Number(size.value));
+      sizeValue.textContent = String(rows.font_size);
+      preview();
+    });
+
     function drawDefault(): void {
       const { options, value } = defaultEngineChoices(engines, rows.openai_profiles, rows.default_engine);
       defaultSelect.replaceChildren(...options.map(([v, t]) => Object.assign(document.createElement("option"), { value: v, textContent: t })));
@@ -254,6 +346,13 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       h("section", {}, h("h3", { textContent: title }), h("div", { className: "group" }, ...kids));
     const panel = h("div", { className: "settings-panel sheet", role: "dialog", ariaModal: "true", ariaLabel: "Settings" },
       h("h2", { textContent: "Settings" }),
+      group("Appearance",
+        h("div", { className: "field" }, h("span", { textContent: "Colour mode" }), h("div", {}, modeGroup)),
+        h("div", { className: "field" }, h("span", { textContent: "Accent" }), accentRow),
+        field("Interface font", fontSelect("ui_font", "Default (Inter)")),
+        field("Code font", fontSelect("code_font", "Default (JetBrains Mono)")),
+        field("Text size", h("div", { className: "range" }, size, sizeValue)),
+      ),
       group("Pair rules", rulesBox, h("div", { className: "row end" }, addRuleBtn)),
       group("Fallbacks",
         h("p", { className: "help", textContent: "Used when there is no rule or the language isn't recognized. The second one is used when the text is already in the first one's language." }),
@@ -292,6 +391,8 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     const overlay = h("div", { className: "overlay" }, panel);
 
     function close(): void {
+      // Unsaved appearance changes were only a preview.
+      applyTheme(savedTheme);
       document.removeEventListener("keydown", onEsc, true);
       overlay.remove();
       resolve();
@@ -308,12 +409,14 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       saveBtn.disabled = true;
       showError("");
       try {
+        const next = rowsToSettings(base, rows);
         try {
-          await api.saveSettings(rowsToSettings(base, rows));
+          await api.saveSettings(next);
         } catch (err) {
           showError(String(err));
           return;
         }
+        savedTheme = themeOf(next);
         // Settings are saved; apply key changes (new profiles exist now), then tell the main window.
         let failure = "";
         try {
@@ -351,6 +454,6 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
 
     document.addEventListener("keydown", onEsc, true);
     document.body.append(overlay);
-    (panel.querySelector("select, input") as HTMLElement | null)?.focus();
+    (panel.querySelector("button, select, input") as HTMLElement | null)?.focus();
   });
 }

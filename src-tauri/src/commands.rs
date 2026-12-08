@@ -1,4 +1,4 @@
-//! Tauri commands: settings, keys, languages, engines, detection and translation.
+//! Tauri commands: settings, keys, languages, engines, fonts, detection and translation.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -8,6 +8,7 @@ use futures::StreamExt;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use translator_core::run::{run_translation, Update};
+use translator_core::settings::is_valid_font_name;
 use translator_core::{
     http_client, load_settings, resolve_target, supported_sources, supported_targets, ClaudeEngine,
     DeeplEngine, Detection, Detector, EngineId, GoogleEngine, GoogleFreeEngine, Jobs, MtTranslator, OpenAiEngine,
@@ -264,6 +265,37 @@ pub fn list_engines(state: State<'_, AppState>) -> Vec<EngineInfo> {
         .collect()
 }
 
+/// Installed font families for Settings › Appearance. Runs off the main thread: reading the name
+/// table of every system font file takes a moment.
+#[tauri::command(async)]
+pub fn list_fonts() -> Vec<String> {
+    system_font_families()
+}
+
+/// The first (English, when there is one) family name of every system font face.
+fn system_font_families() -> Vec<String> {
+    let mut db = fontdb::Database::new();
+    db.load_system_fonts();
+    font_families(
+        db.faces()
+            .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
+            .collect(),
+    )
+}
+
+/// Trimmed, without blank names or names `validate()` would refuse, sorted case-insensitively and
+/// deduplicated case-insensitively (CSS matches family names without regard to case).
+fn font_families(names: Vec<String>) -> Vec<String> {
+    let mut families: Vec<String> = names
+        .into_iter()
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty() && is_valid_font_name(n))
+        .collect();
+    families.sort_by_cached_key(|n| (n.to_lowercase(), n.clone()));
+    families.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
+    families
+}
+
 /// Runs off the main thread: detection over long text takes a moment.
 #[tauri::command(async)]
 pub fn detect(state: State<'_, AppState>, text: String) -> Detection {
@@ -396,5 +428,26 @@ mod tests {
         let s = Settings::default();
         assert!(build_engine(&s, &BrokenSecrets, "google-free", &http_client(None).unwrap()).is_ok());
         assert!(build_engine(&s, &BrokenSecrets, "claude", &http_client(None).unwrap()).is_err());
+    }
+
+    #[test]
+    fn font_families_are_sorted_case_insensitively_and_unique() {
+        let names = ["segoe UI", "Arial", "Segoe UI", "arial", "Bahnschrift", "Arial", " ", "", "Bad;Name", "Cascadia Code", "  Consolas "]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(font_families(names), ["Arial", "Bahnschrift", "Cascadia Code", "Consolas", "Segoe UI"]);
+        assert!(font_families(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn list_fonts_reads_the_installed_families() {
+        let fonts = system_font_families();
+        // Sorted and unique, whatever is installed.
+        assert_eq!(font_families(fonts.clone()), fonts);
+        // Every Windows install (the CI runner too) has fonts; other systems may have none.
+        if cfg!(windows) {
+            assert!(!fonts.is_empty());
+            assert!(fonts.iter().any(|f| f == "Arial" || f == "Segoe UI"), "{fonts:?}");
+        }
     }
 }

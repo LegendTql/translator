@@ -17,6 +17,8 @@ serde = { version = "1", features = ["derive"] }
 futures = "0.3"
 reqwest = { version = "0.13", default-features = false }
 keyring-core = "1.1"
+# System font families for Settings › Appearance (pure Rust; reads the Windows font folders).
+fontdb = { version = "0.24", default-features = false, features = ["fs", "memmap"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { version = "1.1", default-features = false }

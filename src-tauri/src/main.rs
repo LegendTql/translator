@@ -31,6 +31,7 @@ fn main() {
             commands::set_api_key,
             commands::list_languages,
             commands::list_engines,
+            commands::list_fonts,
             commands::detect,
             commands::resolve,
             commands::translate,
