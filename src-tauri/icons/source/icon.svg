@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Translator app icon: Swap</title>
+  <!-- Designed on a 200x200 grid; text is converted to outlines (Inter Bold, Noto Sans CJK SC Bold). -->
+  <g transform="scale(5.12)">
+    <rect x="1" y="1" width="198" height="198" rx="44" fill="#FFFFFF" stroke="#D2D2D7" stroke-width="2"/>
+    <path fill="#0A64D6" d="M33.53 86V52.53H55.92V58.22H40.38V66.3H54.76V71.89H40.38V80.32H55.97V86Z M61.47 86V52.53H69.11L79.69 69.47Q80.5 70.77 81.33 72.3Q82.16 73.83 83.03 75.69Q83.46 76.61 83.87 77.64Q83.82 76.79 83.78 75.92Q83.64 73.8 83.55 71.87Q83.46 69.94 83.46 68.59V52.53H90.47V86H82.81L73.2 70.64Q72.14 68.91 71.24 67.28Q70.34 65.65 69.38 63.67Q68.77 62.48 68.03 60.98Q68.12 62.35 68.19 63.63Q68.32 65.85 68.4 67.66Q68.48 69.47 68.48 70.61V86Z"/>
+    <path fill="#1D1D1F" d="M136.44 118.1V127.5H117.75V154.87H124.23V151.9H136.44V168.81H143.29V151.9H155.55V154.6H162.36V127.5H143.29V118.1ZM124.23 145.53V133.87H136.44V145.53ZM155.55 145.53H143.29V133.87H155.55Z"/>
+    <g fill="none" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M112 50c30 0 46 16 46 44" stroke="#0A64D6"/>
+    <path d="M146 84l12 14 12-14" stroke="#0A64D6"/>
+    <path d="M88 150c-30 0-46-16-46-44" stroke="#1D1D1F"/>
+    <path d="M30 116l12-14 12 14" stroke="#1D1D1F"/>
+    </g>
+  </g>
+</svg>
