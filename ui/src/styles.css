@@ -51,9 +51,10 @@
   --group-hair: #e4e4ea;
   --font-ui: Inter, "Segoe UI", system-ui, "Microsoft YaHei UI", "PingFang SC", sans-serif;
   --font-code: "JetBrains Mono", "Cascadia Mono", Consolas, "Microsoft YaHei UI", ui-monospace, monospace;
-  /* Text size (12–20). Every font size is written as calc(N * var(--px)): N px at the default 14. */
-  --font-size: 14px;
-  --px: calc(var(--font-size) / 14);
+  /* Text size (12–20): the input and output text size. Every other font size is written as
+     calc(N * var(--px)): N px at the default 15. */
+  --font-size: 15px;
+  --px: calc(var(--font-size) / 15);
   color-scheme: light dark;
 }
 
@@ -197,8 +198,12 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline-offset
   box-shadow: var(--card-shadow);
 }
 
-/* Until main.ts has applied the saved theme (at most 1 s): no flash of the default colours and fonts. */
-html[data-loading] .card { visibility: hidden; }
+/* Until main.ts has applied the saved theme (at most 1 s): no flash of the default colours and fonts.
+   If the script never runs, the animation shows the card after 1.5 s anyway. */
+html[data-loading] .card { visibility: hidden; animation: reveal 0s 1.5s forwards; }
+@keyframes reveal {
+  to { visibility: visible; }
+}
 
 /* Maximised (set by main.ts): the card fills the screen. */
 html[data-maximized] {
@@ -271,7 +276,7 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
   border: 0;
   background: transparent;
   color: var(--fg);
-  font: calc(15 * var(--px))/1.6 var(--font-code);
+  font: var(--font-size)/1.6 var(--font-code);
 }
 .input::placeholder { color: var(--muted); opacity: 1; }
 .input:focus { outline: none; }
@@ -324,7 +329,7 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
   min-height: 0;
   overflow: auto;
   padding: 18px 22px;
-  font-size: calc(15 * var(--px));
+  font-size: var(--font-size);
   line-height: 1.7;
   user-select: text;
 }
@@ -410,7 +415,7 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
   padding: 0;
   border-radius: 0;
   background: none;
-  font-size: calc(14 * var(--px));
+  font-size: var(--font-size);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -490,7 +495,7 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
 .settings-panel input[type="checkbox"], .settings-panel input[type="range"] { accent-color: var(--accent-strong); }
 
 /* Appearance: accent swatches (radio buttons), the custom colour and the text size slider */
-.settings-panel .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.settings-panel .accent-row, .settings-panel .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .settings-panel input.swatch {
   appearance: none;
   width: 20px;
@@ -512,6 +517,7 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
 .settings-panel button.link { padding: 0; background: none; border: none; color: var(--link); font-size: calc(12 * var(--px)); white-space: nowrap; }
 .settings-panel button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
 
+/* The card is left out: its only animation is the no-script reveal above, which must always run. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; animation: none !important; }
+  *:not(.card), *::before, *::after { transition: none !important; animation: none !important; }
 }

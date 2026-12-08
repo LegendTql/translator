@@ -18,7 +18,7 @@
   - `accent: String` ("#0A64D6")
   - `ui_font: String` ("")
   - `code_font: String` ("")
-  - `font_size: u32` (14, range 12–20)
+  - `font_size: u32` (15, range 12–20; the exact input/output text size — Ruling 4)
 - New `SettingsError` messages, verbatim:
   - `"Proxy must start with http://, https:// or socks5://"`
   - `"Accent must be a colour like #0A64D6"`

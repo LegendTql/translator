@@ -16,7 +16,7 @@ import {
   type Theme,
 } from "./theme";
 
-const theme = (t: Partial<Theme> = {}): Theme => ({ theme_mode: "system", accent: DEFAULT_ACCENT, ui_font: "", code_font: "", font_size: 14, ...t });
+const theme = (t: Partial<Theme> = {}): Theme => ({ theme_mode: "system", accent: DEFAULT_ACCENT, ui_font: "", code_font: "", font_size: 15, ...t });
 
 // The surfaces accent-coloured text and focus rings sit on (styles.css): card, output, sheet, group/controls.
 const LIGHT_SURFACES = ["#ffffff", "#fafafc", "#f2f2f5", "#f4f4f7"];
@@ -122,11 +122,11 @@ describe("applyTheme", () => {
     expect(root.hasAttribute("data-theme")).toBe(false);
   });
 
-  it("size_clamped: the text size is 12–20 px, default 14", () => {
+  it("size_clamped: the text size is 12–20 px, default 15", () => {
     expect(clampFontSize(8)).toBe(12);
     expect(clampFontSize(30)).toBe(20);
     expect(clampFontSize(16.6)).toBe(17);
-    expect(clampFontSize(NaN)).toBe(14);
+    expect(clampFontSize(NaN)).toBe(15);
     expect(clampFontSize(18)).toBe(18);
     applyTheme(theme({ font_size: 99 }), root);
     expect(root.style.getPropertyValue("--font-size")).toBe("20px");
@@ -171,6 +171,15 @@ describe("revealWithTheme", () => {
     vi.advanceTimersByTime(999);
     expect(root.hasAttribute("data-loading")).toBe(true);
     vi.advanceTimersByTime(1);
+    expect(root.hasAttribute("data-loading")).toBe(false);
+  });
+
+  it("still shows the card if applying the theme throws; the rejection is the caller's to log", async () => {
+    root.setAttribute("data-loading", "");
+    vi.spyOn(root.style, "setProperty").mockImplementation(() => {
+      throw new Error("bad style");
+    });
+    await expect(revealWithTheme(Promise.resolve(theme()), root)).rejects.toThrow("bad style");
     expect(root.hasAttribute("data-loading")).toBe(false);
   });
 });

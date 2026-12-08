@@ -22,7 +22,7 @@ const settingsDto = {
   accent: "#0A64D6",
   ui_font: "",
   code_font: "",
-  font_size: 14,
+  font_size: 15,
   keys_set: { claude: true },
 };
 
@@ -409,6 +409,6 @@ describe("main", () => {
 
   it("index.html hides the card until the theme is applied", () => {
     expect(html).toMatch(/<html lang="en" data-loading>/);
-    expect(css).toMatch(/html\[data-loading\] \.card \{ visibility: hidden; \}/);
+    expect(css).toMatch(/html\[data-loading\] \.card \{ visibility: hidden;/);
   });
 });

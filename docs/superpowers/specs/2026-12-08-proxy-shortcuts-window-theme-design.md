@@ -38,7 +38,7 @@ New Settings › Appearance section, applied live:
 - `theme_mode`: `system` | `light` | `dark` (default `system`).
 - `accent`: hex colour (default `#0A64D6`), from 6 presets plus a custom colour picker. Hover and badge colours are derived from it. Text on the accent must stay ≥ 4.5:1: if the chosen colour fails, darken it automatically for button backgrounds.
 - `ui_font` and `code_font`: font family names (default `""` = bundled Inter / JetBrains Mono). Chosen from installed system fonts listed by a new Tauri command `list_fonts() -> Vec<String>` (system font families, sorted, deduplicated). The bundled default is always the first option.
-- `font_size`: 12–20 px (default 14), scaling both input and output text, with UI chrome scaled proportionally.
+- `font_size`: 12–20 px (default 15): the exact size of the input and output text (including the raw Markdown view), with UI chrome scaled proportionally (today's sizes at 15).
 - `validate()` rejects an out-of-range size or an invalid hex colour with clear messages.
 - All new settings fields use serde defaults, so old files still load (`version` stays 1).
 

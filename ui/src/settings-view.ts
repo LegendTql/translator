@@ -306,7 +306,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       custom.value = /^#[0-9a-f]{6}$/i.test(rows.accent) ? rows.accent.toLowerCase() : "#0a64d6";
     }
     drawAccent();
-    const accentRow = h("div", { className: "swatches" }, h("div", { className: "swatches", role: "radiogroup", ariaLabel: "Accent" }, ...swatches), custom);
+    const accentRow = h("div", { className: "accent-row" }, h("div", { className: "swatches", role: "radiogroup", ariaLabel: "Accent" }, ...swatches), custom);
 
     const fontSelect = (key: "ui_font" | "code_font", defaultLabel: string) => {
       const s = h("select");

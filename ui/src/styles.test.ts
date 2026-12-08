@@ -164,22 +164,35 @@ describe("styles.css", () => {
     expect(v["--font-code"]).toBe(CODE_FALLBACK);
     expect(css).not.toMatch(/--sans|--mono/);
     expect(rule("body")).toMatch(/font:\s*calc\(14 \* var\(--px\)\)\/1\.5 var\(--font-ui\);/);
-    expect(rule(".input")).toMatch(/font:\s*calc\(15 \* var\(--px\)\)\/1\.6 var\(--font-code\);/);
+    expect(rule(".input")).toMatch(/font:\s*var\(--font-size\)\/1\.6 var\(--font-code\);/);
     expect(rule(".output code, .output pre")).toMatch(/font-family:\s*var\(--font-code\);/);
   });
 
-  it("every font size scales with --font-size; the default 14 px keeps today's sizes", () => {
+  it("the text size is the input and output size exactly; chrome scales with it; the default 15 keeps today's sizes", () => {
     const v = vars(":root {");
-    expect(v["--font-size"]).toBe("14px");
-    expect(v["--px"]).toBe("calc(var(--font-size) / 14)");
+    expect(v["--font-size"]).toBe("15px");
+    expect(v["--px"]).toBe("calc(var(--font-size) / 15)");
     const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
     const sizes = [...plain.matchAll(/(?<![\w-])font(?:-size)?:\s*([^;]+);/g)].map((m) => m[1]);
     expect(sizes.length).toBeGreaterThan(15);
     for (const s of sizes) {
-      if (/^(inherit|[\d.]+em)$/.test(s)) continue;
+      if (/^(inherit|[\d.]+em)$/.test(s) || /^var\(--font-size\)/.test(s)) continue;
       expect(s, s).toMatch(/^calc\(\d+ \* var\(--px\)\)/);
     }
-    expect(rule(".output")).toMatch(/font-size:\s*calc\(15 \* var\(--px\)\);/);
+    expect(rule(".output")).toMatch(/font-size:\s*var\(--font-size\);/);
+    expect(rule(".output pre.raw")).toMatch(/font-size:\s*var\(--font-size\);/);
     expect(rule("button, select")).toMatch(/font-size:\s*calc\(12 \* var\(--px\)\);/);
+  });
+
+  it("without any script the card still appears: a CSS fallback reveals it after 1.5 s, even with reduced motion", () => {
+    const loading = rule("html[data-loading] .card");
+    expect(loading).toMatch(/visibility:\s*hidden;/);
+    expect(loading).toMatch(/animation:\s*reveal 0s 1\.5s forwards;/);
+    expect(css).toMatch(/@keyframes reveal \{\s*to \{ visibility: visible; \}\s*\}/);
+    // The reduced-motion reset must not cancel the fallback on the card.
+    const at = css.indexOf("@media (prefers-reduced-motion: reduce)");
+    const body = css.slice(css.indexOf("{", at) + 1);
+    const selector = body.slice(0, body.indexOf("{")).trim();
+    expect(selector.split(",").map((s) => s.trim())).toEqual(["*:not(.card)", "*::before", "*::after"]);
   });
 });

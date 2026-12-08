@@ -241,7 +241,7 @@ fn old_settings_without_new_fields_load() {
     assert_eq!(s.accent, "#0A64D6");
     assert_eq!(s.ui_font, "");
     assert_eq!(s.code_font, "");
-    assert_eq!(s.font_size, 14);
+    assert_eq!(s.font_size, 15);
     assert!(!dir.path().join("settings.json.bad").exists());
 }
 
@@ -263,7 +263,7 @@ fn appearance_defaults() {
     assert_eq!(d.accent, "#0A64D6");
     assert_eq!(d.ui_font, "");
     assert_eq!(d.code_font, "");
-    assert_eq!(d.font_size, 14);
+    assert_eq!(d.font_size, 15);
 }
 
 #[test]

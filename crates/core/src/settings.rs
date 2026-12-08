@@ -53,7 +53,7 @@ pub struct Settings {
     /// Font family for the input and code; empty means the bundled JetBrains Mono.
     #[serde(default)]
     pub code_font: String,
-    /// Text size in px, 12–20.
+    /// Input and output text size in px, 12–20; the rest of the UI scales with it.
     #[serde(default = "default_font_size")]
     pub font_size: u32,
 }
@@ -149,7 +149,7 @@ fn default_accent() -> String {
 }
 
 fn default_font_size() -> u32 {
-    14
+    15
 }
 
 /// Longest font family name accepted, in characters.

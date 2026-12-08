@@ -16,7 +16,7 @@ export const ACCENT_PRESETS: { name: string; hex: string }[] = [
 
 export const FONT_SIZE_MIN = 12;
 export const FONT_SIZE_MAX = 20;
-export const FONT_SIZE_DEFAULT = 14;
+export const FONT_SIZE_DEFAULT = 15;
 
 /** The bundled font stacks; styles.css declares the same values as the defaults of --font-ui / --font-code. */
 export const UI_FALLBACK = 'Inter, "Segoe UI", system-ui, "Microsoft YaHei UI", "PingFang SC", sans-serif';

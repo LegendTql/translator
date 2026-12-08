@@ -19,7 +19,7 @@ const base: Settings = {
   accent: "#0A64D6",
   ui_font: "",
   code_font: "",
-  font_size: 14,
+  font_size: 15,
 };
 
 describe("addRule", () => {
@@ -121,7 +121,7 @@ describe("defaultEngineChoices", () => {
 });
 
 describe("rowsToSettings extras", () => {
-  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", deepseek_model: "d", openai_profiles: [], proxy_url: null, auto_copy: true, theme_mode: "system" as const, accent: "#0A64D6", ui_font: "", code_font: "", font_size: 14 };
+  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", deepseek_model: "d", openai_profiles: [], proxy_url: null, auto_copy: true, theme_mode: "system" as const, accent: "#0A64D6", ui_font: "", code_font: "", font_size: 15 };
   it("drops keys_set from the payload", () => {
     const s = rowsToSettings({ ...base, keys_set: { claude: true } }, rows);
     expect("keys_set" in s).toBe(false);

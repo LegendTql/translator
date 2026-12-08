@@ -370,7 +370,7 @@ async function refreshEngines(): Promise<void> {
 async function start(): Promise<void> {
   // First: the card is hidden (data-loading) until the saved theme is applied, so it never flashes the defaults.
   const saved = api.getSettings();
-  void revealWithTheme(saved);
+  revealWithTheme(saved).catch((err) => console.error("applying the theme failed:", err));
   wire();
   await api.onTranslation((seq, u) => dispatch({ type: "translation", seq, update: u }));
   const [settingsDto, languages, engines] = await Promise.all([saved, api.listLanguages(), api.listEngines()]);

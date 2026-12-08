@@ -28,7 +28,7 @@ export interface Settings {
   /** Font family names; empty means the bundled Inter / JetBrains Mono. */
   ui_font: string;
   code_font: string;
-  /** Text size in px, 12–20. */
+  /** Input and output text size in px, 12–20 (default 15); the rest of the UI scales with it. */
   font_size: number;
 }
 export interface SettingsDto extends Settings { keys_set: Record<string, boolean> }

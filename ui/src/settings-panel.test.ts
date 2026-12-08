@@ -18,7 +18,7 @@ const dto = {
   accent: "#0A64D6",
   ui_font: "",
   code_font: "",
-  font_size: 14,
+  font_size: 15,
   keys_set: { claude: false, google: false, deepseek: false, deepl: false },
 };
 
@@ -159,6 +159,11 @@ describe("settings panel", () => {
         ["Dark", "false"],
       ]);
       const swatches = [...sec.querySelectorAll<HTMLInputElement>('input[type="radio"][name="accent"]')];
+      // One radiogroup of swatches, the custom colour beside it; no nested .swatches.
+      const group = sec.querySelector('[role="radiogroup"][aria-label="Accent"]')!;
+      expect(group.querySelectorAll("input")).toHaveLength(6);
+      expect(sec.querySelectorAll(".swatches")).toHaveLength(1);
+      expect(sec.querySelectorAll(".swatches .swatches")).toHaveLength(0);
       expect(swatches.map((r) => r.getAttribute("aria-label"))).toEqual(["Blue", "Violet", "Green", "Orange", "Pink", "Slate"]);
       expect(swatches.map((r) => r.checked)).toEqual([true, false, false, false, false, false]);
       const custom = sec.querySelector<HTMLInputElement>('input[type="color"]')!;
@@ -177,8 +182,8 @@ describe("settings panel", () => {
       expect(codeFont.options[0].textContent).toBe("Default (JetBrains Mono)");
       expect(uiFont.value).toBe("");
       const size = fieldIn(sec, "Text size").querySelector<HTMLInputElement>('input[type="range"]')!;
-      expect([size.min, size.max, size.step, size.value]).toEqual(["12", "20", "1", "14"]);
-      expect(fieldIn(sec, "Text size").querySelector("output")!.textContent).toBe("14");
+      expect([size.min, size.max, size.step, size.value]).toEqual(["12", "20", "1", "15"]);
+      expect(fieldIn(sec, "Text size").querySelector("output")!.textContent).toBe("15");
       esc();
       await closed;
     });
@@ -207,7 +212,7 @@ describe("settings panel", () => {
       await closed;
       expect(root.hasAttribute("data-theme")).toBe(false);
       expect(root.style.getPropertyValue("--accent-strong")).toBe(accentPalette("#0A64D6")["--accent-strong"]);
-      expect(root.style.getPropertyValue("--font-size")).toBe("14px");
+      expect(root.style.getPropertyValue("--font-size")).toBe("15px");
       expect(root.style.getPropertyValue("--font-ui")).toBe("");
       expect(api.saveSettings).not.toHaveBeenCalled();
     });
@@ -243,7 +248,7 @@ describe("settings panel", () => {
         accent: "#7fd3ff",
         ui_font: "",
         code_font: "Cascadia Code",
-        font_size: 14,
+        font_size: 15,
       });
       // Saved: the preview stays.
       expect(root.getAttribute("data-theme")).toBe("dark");
@@ -268,7 +273,7 @@ describe("settings panel", () => {
         expect(root.getAttribute("data-theme")).toBe("light");
         expect(root.style.getPropertyValue("--font-size")).toBe("17px");
       } finally {
-        Object.assign(dto, { theme_mode: "system", accent: "#0A64D6", ui_font: "", font_size: 14 });
+        Object.assign(dto, { theme_mode: "system", accent: "#0A64D6", ui_font: "", font_size: 15 });
       }
     });
 
