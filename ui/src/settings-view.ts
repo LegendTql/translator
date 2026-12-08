@@ -404,8 +404,18 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       h("div", { className: "actions" }, cancelBtn, saveBtn),
     );
     const overlay = h("div", { className: "overlay" }, panel);
+    // The window can be dragged by the scrim (direct hits only, so the sheet's controls are not a drag region).
+    overlay.setAttribute("data-tauri-drag-region", "");
+    // The sheet starts below the header, whose window buttons stay above the scrim (styles.css). The text
+    // size preview changes the header's height.
+    const bar = document.querySelector<HTMLElement>("header.bar");
+    const fitBelowBar = () => bar && overlay.style.setProperty("--bar-h", `${bar.offsetHeight}px`);
+    fitBelowBar();
+    const barSize = bar && typeof ResizeObserver === "function" ? new ResizeObserver(fitBelowBar) : null;
+    if (bar) barSize?.observe(bar);
 
     function close(): void {
+      barSize?.disconnect();
       // Unsaved appearance changes were only a preview.
       applyTheme(savedTheme);
       document.removeEventListener("keydown", onEsc, true);

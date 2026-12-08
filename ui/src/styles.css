@@ -222,6 +222,23 @@ html[data-maximized] {
 }
 html[data-maximized] .card { border: 0; box-shadow: none; }
 
+/* Resize handles (main.ts): invisible strips over the transparent margin and 6 px of the card's edges,
+   squares at its corners. Above everything, the settings sheet included; none while maximised. */
+.resize {
+  --resize-band: calc(var(--frame) + 6px);
+  --resize-corner: calc(var(--frame) + 12px);
+}
+.resize > div { position: fixed; z-index: 20; touch-action: none; }
+.resize > [data-dir="North"] { top: 0; left: var(--resize-corner); right: var(--resize-corner); height: var(--resize-band); cursor: ns-resize; }
+.resize > [data-dir="South"] { bottom: 0; left: var(--resize-corner); right: var(--resize-corner); height: var(--resize-band); cursor: ns-resize; }
+.resize > [data-dir="West"] { left: 0; top: var(--resize-corner); bottom: var(--resize-corner); width: var(--resize-band); cursor: ew-resize; }
+.resize > [data-dir="East"] { right: 0; top: var(--resize-corner); bottom: var(--resize-corner); width: var(--resize-band); cursor: ew-resize; }
+.resize > [data-dir="NorthWest"] { top: 0; left: 0; width: var(--resize-corner); height: var(--resize-corner); cursor: nwse-resize; }
+.resize > [data-dir="NorthEast"] { top: 0; right: 0; width: var(--resize-corner); height: var(--resize-corner); cursor: nesw-resize; }
+.resize > [data-dir="SouthWest"] { bottom: 0; left: 0; width: var(--resize-corner); height: var(--resize-corner); cursor: nesw-resize; }
+.resize > [data-dir="SouthEast"] { bottom: 0; right: 0; width: var(--resize-corner); height: var(--resize-corner); cursor: nwse-resize; }
+html[data-maximized] .resize { display: none; }
+
 .spacer { flex: 1 1 auto; }
 
 /* Header row */
@@ -257,7 +274,8 @@ html[data-maximized] .card { border: 0; box-shadow: none; }
 .bar .spacer { min-width: 0; }
 .bar .label, .bar .icon { flex: none; }
 /* Window buttons: minimise and close at the far right */
-.bar .win { width: 28px; height: 28px; padding: 0; border-radius: 50%; }
+/* Raised above the settings scrim (.overlay, z-index 10), so the window can be minimised or closed with the sheet open. */
+.bar .win { position: relative; z-index: 11; width: 28px; height: 28px; padding: 0; border-radius: 50%; }
 .bar .win + .win { margin-left: -6px; }
 .bar .win.close:hover:not(:disabled) { background: var(--close-hover); color: var(--on-close); }
 /* The selects give way first, so the gear always stays inside the card. */
@@ -494,7 +512,9 @@ html[data-layout="side"] .foot .to-stacked { display: block; }
   word-break: break-word;
 }
 
-/* Settings: a sheet over a dimmed backdrop, only over the card (the transparent margin stays clear) */
+/* Settings: a sheet over a dimmed backdrop, only over the card (the transparent margin stays clear).
+   The scrim is a drag region and the window buttons sit above it; the sheet starts below the header
+   (--bar-h, its height, set by settings-view.ts) so it never runs under them. */
 .overlay {
   position: fixed;
   inset: var(--frame);
@@ -504,7 +524,7 @@ html[data-layout="side"] .foot .to-stacked { display: block; }
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: calc(var(--bar-h, 12px) + 12px) 24px 24px;
   background: var(--scrim);
   animation: fade 150ms ease-out;
 }

@@ -84,8 +84,7 @@ function run(fx: Effect): void {
       api.setLastEngine(fx.engine).catch(fail);
       return;
     case "focusInput":
-      el.input.value = "";
-      el.input.focus();
+      clearInputText();
       return;
     case "copy":
       void copyOutput(el.copy, false, fx.markdown);
@@ -283,8 +282,25 @@ async function toggleLayout(): Promise<void> {
 
 // ---- Actions ----
 
+/** Ctrl+L: empties the input as an edit, so Ctrl+Z brings the text back. The input event it fires clears
+ *  the state as a blank input does (and the quick jump highlight). */
+function clearInputText(): void {
+  const t = el.input;
+  t.focus();
+  if (t.value === "") return;
+  t.select();
+  // Deprecated, but the only way to change a textarea through its undo stack.
+  const edited = typeof document.execCommand === "function" && document.execCommand("insertText", false, "");
+  if (!edited || t.value !== "") {
+    t.value = "";
+    t.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+}
+
+// The buttons and shortcuts. A copy made while streaming is the user's: that request's auto-copy is skipped.
 async function copy(button: HTMLButtonElement, formatted: boolean): Promise<void> {
   if (state.output === "" || !state.engine) return;
+  dispatch({ type: "manualCopy" });
   await copyOutput(button, formatted, state.output);
 }
 
@@ -345,6 +361,15 @@ function wireWindow(): void {
     win.isMaximized().then((max) => document.documentElement.toggleAttribute("data-maximized", max), fail("isMaximized"));
   void syncMaximized();
   win.onResized(syncMaximized).catch(fail("resize listener"));
+  // Resizing: the strips on the card's edges and corners (index.html), hidden while maximised.
+  for (const handle of document.querySelectorAll<HTMLElement>(".resize [data-dir]")) {
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const dir = handle.dataset.dir as Parameters<typeof win.startResizeDragging>[0];
+      void win.startResizeDragging(dir).catch(fail("resize"));
+    });
+  }
   win.onFocusChanged(({ payload }) => payload && focusInput()).catch(fail("focus listener"));
 }
 
@@ -394,6 +419,8 @@ function wire(): void {
   };
   el.output.addEventListener("click", openLink);
   el.output.addEventListener("auxclick", openLink);
+  // Ctrl+C (or the context menu) on an output selection.
+  el.output.addEventListener("copy", () => dispatch({ type: "manualCopy" }));
   window.addEventListener("keydown", onKey);
   window.addEventListener("focus", focusInput);
 }

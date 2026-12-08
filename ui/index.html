@@ -92,6 +92,17 @@
         <button id="copy" type="button" class="primary" title="Copy Markdown (Ctrl+Shift+C)">Copy</button>
       </footer>
     </div>
+    <!-- Resize handles on the card's edges and corners (main.ts); the window has no native frame. -->
+    <div class="resize" aria-hidden="true">
+      <div data-dir="North"></div>
+      <div data-dir="South"></div>
+      <div data-dir="West"></div>
+      <div data-dir="East"></div>
+      <div data-dir="NorthWest"></div>
+      <div data-dir="NorthEast"></div>
+      <div data-dir="SouthWest"></div>
+      <div data-dir="SouthEast"></div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -379,6 +379,25 @@ describe("state", () => {
     expect(update(s, { type: "translation", seq: s.seq, update: { kind: "error", message: "x" } })[1]).toEqual([]);
   });
 
+  it("a manual copy while the request is in flight skips its auto-copy; the next request copies again", () => {
+    const s0 = initialAuto(true);
+    const s = run(s0, chunk(s0, "hola"), { type: "manualCopy" })[0];
+    expect(s.manualCopy).toBe(true);
+    expect(update(s, done(s))[1]).toEqual([]);
+    // A new request starts without the mark.
+    const next = run(finished(s), input("hello again"), { type: "debounceFired" },
+      { type: "detected", detection: det("en") }, resolved("zh-Hans", "hello again"))[0];
+    expect(next.inFlight).not.toBeNull();
+    expect(next.manualCopy).toBe(false);
+    const n = run(next, chunk(next, "otra"))[0];
+    expect(update(n, done(n))[1]).toEqual([{ type: "copy", markdown: "otra" }]);
+  });
+
+  it("a manual copy with nothing in flight changes nothing", () => {
+    const s = finished(initialAuto(true));
+    expect(update(s, { type: "manualCopy" })).toEqual([s, []]);
+  });
+
   it("auto_copy_off_respected", () => {
     const s0 = initialAuto(false);
     const s = run(s0, chunk(s0, "hola"))[0];

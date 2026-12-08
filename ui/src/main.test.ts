@@ -58,6 +58,7 @@ const win = vi.hoisted(() => ({
   close: vi.fn(async () => undefined),
   isMaximized: vi.fn(async () => false),
   toggleMaximize: vi.fn(async () => undefined),
+  startResizeDragging: vi.fn(async (_dir: string) => undefined),
 }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
@@ -391,11 +392,48 @@ describe("main", () => {
     await typeAndTranslate("Something to clear");
     const input = byId<HTMLTextAreaElement>("input");
     byId("copy").focus();
+    // jsdom has no execCommand: the fallback empties the value and still fires an input event.
+    expect(document.execCommand).toBeUndefined();
+    const inputs = vi.fn();
+    input.addEventListener("input", inputs);
     key("l");
+    input.removeEventListener("input", inputs);
     expect(input.value).toBe("");
+    expect(inputs).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(input);
     expect(byId("status").hidden).toBe(true);
     expect(api.cancel).toHaveBeenCalled();
+  });
+
+  it("ctrl_l_clears_through_the_editing_commands_so_ctrl_z_restores_the_text", async () => {
+    await typeAndTranslate("Undo me");
+    const input = byId<HTMLTextAreaElement>("input");
+    byId("copy").focus();
+    const seen: unknown[] = [];
+    // What WebView2 does for insertText: replace the selection (undoably) and fire a real input event.
+    const exec = vi.fn((command: string, _ui?: boolean, value?: string) => {
+      seen.push([command, document.activeElement === input, input.selectionStart, input.selectionEnd]);
+      input.setRangeText(value ?? "", input.selectionStart, input.selectionEnd, "end");
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+      return true;
+    });
+    const doc = document as unknown as { execCommand?: unknown };
+    doc.execCommand = exec;
+    try {
+      vi.mocked(api.cancel).mockClear();
+      key("l");
+      expect(exec).toHaveBeenCalledTimes(1);
+      expect(exec).toHaveBeenCalledWith("insertText", false, "");
+      // The whole text was selected in the focused input first.
+      expect(seen).toEqual([["insertText", true, 0, "Undo me".length]]);
+      expect(input.value).toBe("");
+      expect(document.activeElement).toBe(input);
+      // The input event drove the blank-input clear.
+      expect(byId("status").hidden).toBe(true);
+      expect(api.cancel).toHaveBeenCalled();
+    } finally {
+      delete doc.execCommand;
+    }
   });
 
   it("auto copy runs the Ctrl+Shift+C path on done and flashes Copied", async () => {
@@ -408,6 +446,39 @@ describe("main", () => {
     expect(api.copyMarkdown).toHaveBeenCalledTimes(1);
     expect(api.copyMarkdown).toHaveBeenCalledWith("**hola**");
     expect(byId("copy").textContent).toBe("Copied");
+  });
+
+  it("a manual copy during streaming is not overwritten by that request's auto-copy", async () => {
+    const stream = async (text: string) => {
+      await typeAndTranslate(text);
+      const seq = vi.mocked(api.translate).mock.lastCall![0];
+      emitUpdate(seq, { kind: "chunk", text: `**${text}**` });
+      // Past the streaming repaint throttle, so the chunk is on screen.
+      await new Promise((r) => setTimeout(r, 150));
+      return seq;
+    };
+    // Ctrl+C of an output selection: a copy event inside #output.
+    let seq = await stream("first manual");
+    vi.mocked(api.copyMarkdown).mockClear();
+    byId("output").querySelector("strong")!.dispatchEvent(new Event("copy", { bubbles: true }));
+    emitUpdate(seq, { kind: "done" });
+    await flush();
+    expect(api.copyMarkdown).not.toHaveBeenCalled();
+    // The Copy button while streaming: its copy only.
+    seq = await stream("second manual");
+    vi.mocked(api.copyMarkdown).mockClear();
+    byId("copy").click();
+    await flush();
+    expect(api.copyMarkdown).toHaveBeenCalledTimes(1);
+    emitUpdate(seq, { kind: "done" });
+    await flush();
+    expect(api.copyMarkdown).toHaveBeenCalledTimes(1);
+    // The next request auto-copies again.
+    seq = await stream("third auto");
+    vi.mocked(api.copyMarkdown).mockClear();
+    emitUpdate(seq, { kind: "done" });
+    await flush();
+    expect(api.copyMarkdown).toHaveBeenCalledWith("**third auto**");
   });
 
   it("focus_event_focuses_input_unless_settings_open", async () => {
@@ -455,6 +526,84 @@ describe("main", () => {
     close.click();
     expect(win.close).toHaveBeenCalledTimes(1);
     expect(win.minimize).toHaveBeenCalledTimes(1);
+  });
+
+  it("with Settings open the window can still be dragged, minimised and closed", async () => {
+    const style = Object.assign(document.createElement("style"), { textContent: css });
+    document.head.append(style);
+    key(",");
+    await flush();
+    try {
+      const overlay = document.querySelector<HTMLElement>(".overlay")!;
+      expect(overlay).not.toBeNull();
+      const z = (n: Element) => getComputedStyle(n).zIndex;
+      for (const id of ["minimize", "close"]) {
+        const b = byId(id);
+        // Positioned and stacked above the scrim, with no stacking context in between to trap it.
+        expect(getComputedStyle(b).position, id).not.toBe("static");
+        expect(Number(z(b)), id).toBeGreaterThan(Number(z(overlay)));
+        for (let n = b.parentElement; n && n !== document.body; n = n.parentElement) {
+          const cs = getComputedStyle(n);
+          expect(cs.zIndex === "" || cs.zIndex === "auto", `${n.className} z-index`).toBe(true);
+          expect(cs.opacity === "" || cs.opacity === "1", `${n.className} opacity`).toBe(true);
+          expect(!cs.transform || cs.transform === "none", `${n.className} transform`).toBe(true);
+        }
+      }
+      // The scrim itself is a drag region (direct hits only, so the sheet's controls are not).
+      expect(overlay.getAttribute("data-tauri-drag-region")).toBe("");
+      expect(overlay.querySelector("[data-tauri-drag-region]")).toBeNull();
+      // The sheet starts below the header, so it never sits under the raised window buttons.
+      expect(css).toMatch(/\.overlay \{[^}]*padding:\s*calc\(var\(--bar-h, 12px\) \+ 12px\) 24px 24px;/);
+      expect(overlay.style.getPropertyValue("--bar-h")).toMatch(/^\d+px$/);
+      win.minimize.mockClear();
+      win.close.mockClear();
+      byId("minimize").click();
+      byId("close").click();
+      expect(win.minimize).toHaveBeenCalledTimes(1);
+      expect(win.close).toHaveBeenCalledTimes(1);
+    } finally {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      await flush();
+      style.remove();
+    }
+    expect(document.querySelector(".overlay")).toBeNull();
+  });
+
+  it("resize handles on the card's edges and corners start a resize in their direction", () => {
+    const CURSOR: Record<string, string> = {
+      North: "ns-resize", South: "ns-resize", East: "ew-resize", West: "ew-resize",
+      NorthWest: "nwse-resize", SouthEast: "nwse-resize", NorthEast: "nesw-resize", SouthWest: "nesw-resize",
+    };
+    const box = document.querySelector<HTMLElement>(".resize")!;
+    expect(box.getAttribute("aria-hidden")).toBe("true");
+    const handles = [...box.querySelectorAll<HTMLElement>("[data-dir]")];
+    expect(handles.map((h) => h.dataset.dir).sort()).toEqual(Object.keys(CURSOR).sort());
+    const style = Object.assign(document.createElement("style"), { textContent: css });
+    document.head.append(style);
+    try {
+      for (const h of handles) {
+        const dir = h.dataset.dir!;
+        expect(h.hasAttribute("data-tauri-drag-region"), dir).toBe(false);
+        expect(getComputedStyle(h).cursor, dir).toBe(CURSOR[dir]);
+        win.startResizeDragging.mockClear();
+        // Only the primary button starts a resize.
+        h.dispatchEvent(new MouseEvent("pointerdown", { button: 2, bubbles: true, cancelable: true }));
+        expect(win.startResizeDragging, dir).not.toHaveBeenCalled();
+        const down = new MouseEvent("pointerdown", { button: 0, bubbles: true, cancelable: true });
+        h.dispatchEvent(down);
+        expect(win.startResizeDragging, dir).toHaveBeenCalledWith(dir);
+        expect(down.defaultPrevented, dir).toBe(true);
+      }
+      // Thin strips: 6 px into the card, over the transparent margin.
+      expect(css).toMatch(/--resize-band:\s*calc\(var\(--frame\) \+ 6px\);/);
+      // Hidden when maximised.
+      expect(getComputedStyle(box).display).not.toBe("none");
+      document.documentElement.setAttribute("data-maximized", "");
+      expect(getComputedStyle(box).display).toBe("none");
+    } finally {
+      document.documentElement.removeAttribute("data-maximized");
+      style.remove();
+    }
   });
 
   it("the header and its non-interactive children are the drag region; controls are not", () => {

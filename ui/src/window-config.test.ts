@@ -34,8 +34,10 @@ describe("tauri window config", () => {
       "core:window:allow-close",
       "core:window:allow-minimize",
       "core:window:allow-start-dragging",
-      "core:window:allow-toggle-maximize",
+      "core:window:allow-start-resize-dragging",
     ]);
+    // Double-click maximise goes through the drag script's internal toggle, which core:default allows.
+    expect(perms).not.toContain("core:window:allow-toggle-maximize");
     // Everything else is unchanged.
     expect(perms.filter((p) => !p.startsWith("core:window:"))).toEqual([
       "core:default",

@@ -9,6 +9,8 @@ export interface State {
   output: string; truncated: boolean; notices: string[]; error: string | null; busy: boolean;
   view: "rendered" | "markdown";
   autoCopy: boolean;
+  /** The user copied (Ctrl+C in the output, a Copy button) while the request was in flight: no auto-copy for it. */
+  manualCopy: boolean;
   lastOk: { text: string; source: string; target: string; engine: string } | null;
   inFlight: { text: string; source: string; target: string; engine: string } | null;
 }
@@ -19,7 +21,7 @@ export type Event =
   | { type: "cycleEngine" } | { type: "pickEngine"; engine: string } | { type: "toggleView" }
   | { type: "translation"; seq: number; update: Update }
   | { type: "enginesChanged"; engines: string[]; engine: string }
-  | { type: "clearInput" } | { type: "settingsChanged"; autoCopy: boolean };
+  | { type: "clearInput" } | { type: "settingsChanged"; autoCopy: boolean } | { type: "manualCopy" };
 export type Effect =
   | { type: "scheduleDebounce" } | { type: "cancelDebounce" } | { type: "detect"; text: string }
   | { type: "resolve"; source: SourceChoice; text: string }
@@ -33,7 +35,7 @@ export function initial(engines: string[], engine: string, autoCopy = false): St
     source: null, sourceManual: false, target: null, targetManual: false,
     engine, engines,
     output: "", truncated: false, notices: [], error: null, busy: false,
-    view: "rendered", autoCopy, lastOk: null, inFlight: null,
+    view: "rendered", autoCopy, manualCopy: false, lastOk: null, inFlight: null,
   };
 }
 
@@ -52,7 +54,7 @@ function translate(s: State): [State, Effect[]] {
   if (sameRequest(s.lastOk, req) || sameRequest(s.inFlight, req)) return [s, []];
   const seq = s.seq + 1;
   return [
-    { ...s, seq, busy: true, output: "", truncated: false, notices: [], error: null, lastOk: null, inFlight: req },
+    { ...s, seq, busy: true, output: "", truncated: false, notices: [], error: null, manualCopy: false, lastOk: null, inFlight: req },
     [{ type: "translate", seq, text: s.text, source, target: s.target, engine: s.engine }],
   ];
 }
@@ -94,6 +96,8 @@ export function update(s: State, e: Event): [State, Effect[]] {
     }
     case "settingsChanged":
       return [{ ...s, autoCopy: e.autoCopy }, []];
+    case "manualCopy":
+      return s.inFlight ? [{ ...s, manualCopy: true }, []] : [s, []];
     case "debounceFired":
       return startPipeline(s);
     case "translateNow": {
@@ -147,7 +151,7 @@ export function update(s: State, e: Event): [State, Effect[]] {
         case "notice": return [{ ...s, notices: [...s.notices, u.text] }, []];
         case "done": {
           const n = { ...s, busy: false, lastOk: s.inFlight, inFlight: null };
-          return [n, s.autoCopy && s.output !== "" ? [{ type: "copy", markdown: s.output }] : []];
+          return [n, s.autoCopy && !s.manualCopy && s.output !== "" ? [{ type: "copy", markdown: s.output }] : []];
         }
         case "error": return [{ ...s, busy: false, error: u.message, lastOk: null, inFlight: null }, []];
       }
