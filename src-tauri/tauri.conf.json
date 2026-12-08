@@ -17,7 +17,8 @@
         "width": 1000,
         "height": 600,
         "minWidth": 640,
-        "minHeight": 380
+        "minHeight": 380,
+        "onNewWindow": { "action": "deny" }
       }
     ],
     "security": {
