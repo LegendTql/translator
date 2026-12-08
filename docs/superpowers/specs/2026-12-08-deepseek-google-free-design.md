@@ -17,7 +17,7 @@ Extends: `2026-12-08-translator-design.md` (rev 2).
    - Default engine for new installs.
    - Existing "Google" (Cloud, keyed) is renamed "Google Cloud" and kept.
 3. Markdown, detection, rules and copy work as before for both engines.
-4. When the free endpoint is blocked or rate-limited (HTTP 429/403, or a non-JSON/captcha response), the user sees: "Google Translate (free) is unavailable right now — try again later or switch engine (Ctrl+E)".
+4. When the free endpoint is blocked or rate-limited (HTTP 429/403, or a non-JSON response such as the "Sorry…" captcha page), the user sees: "Google Translate (free) is unavailable right now — try again later or switch engine (Ctrl+E)".
 
 ## Non-goals
 - Token or "tk" signing, mirrors, or proxies.
@@ -29,7 +29,7 @@ Extends: `2026-12-08-translator-design.md` (rev 2).
 | **A. Reuse the per-block HTML segment pipeline via `SegmentTranslator`** if the free endpoint accepts HTML (Chrome's `translate_a/t?client=gtx&format=html` form). *Chosen if a live probe shows tags and `translate="no"` survive.* | Same guarantees as Google Cloud/DeepL. Depends on the endpoint accepting HTML. |
 | **B. Plain text per segment with numbered placeholders** for keeps, e.g. `⟦0⟧`, mapped back afterwards. *Fallback.* | Works with the `translate_a/single?client=gtx&dt=t` form that Zotero uses. Inline formatting (bold, links) is kept only as opaque placeholders, so the emphasis markers stay where they were in the source. |
 
-Claude's call, since the user handed over the how: probe live first, use A if it works, otherwise B. Record which was used.
+**Chosen: B.** A live probe from the dev server returned Google's "Sorry…" block page for both endpoint forms, because data-centre IPs are blocked, so A could not be verified. B uses exactly the request form Zotero uses and doesn't depend on anything that couldn't be checked. The "Sorry" HTML page must be detected and mapped to the block message in goal 4. Tests use mocked responses; the user's PC is the live check.
 
 ## Decided by the user
 - DeepSeek as its own engine.
