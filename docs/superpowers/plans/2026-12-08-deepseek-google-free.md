@@ -87,3 +87,13 @@
   - The splitter keeps the input share between 20% and 70% and persists it in `localStorage` (`translator.split`).
   - The settings sheet still renders all fields (existing smoke tests stay green).
 - [ ] Step 2: RED. Step 3: implement the layout and palette per the spec, with fonts imported via @fontsource (no network) and dark mode via `prefers-color-scheme`. Step 4: GREEN (vitest, tsc, build). Step 5: push, CI green; attach to the report a static HTML preview of the built UI with the api mocked (`ui/dist` opened via a scratch harness is fine), so the controller can share it.
+
+### Task 4: App icon ("Swap")
+
+**Decided by user:** icon option 3 "Swap" from the canvas (https://claude.ai/artifact/EK43idxbqTx2i9cqYXxCrF, artboard "App icon options"): a white rounded tile with a light grey border, a blue `EN` (#0A64D6) top-left, a near-black `中` (#1D1D1F) bottom-right, and a blue upper-right arc plus a black lower-left arc forming a two-way arrow.
+**Files:** Create `src-tauri/icons/source/icon.svg` (master, with **text converted to outlines** so it never depends on installed fonts) and `src-tauri/icons/source/icon-1024.png`; regenerate `src-tauri/icons/*` with `npx tauri icon src-tauri/icons/source/icon-1024.png`.
+- [ ] Step 1: Build the master SVG from the canvas source (`/tmp/claude-1005/s/620439104678/scratchpad/canvas/project/Icons.dc.html`, the "swap" icon), at 1024×1024. Render the glyphs in Inter Bold (from `ui/node_modules/@fontsource/inter`, weight 700 woff2) and Noto Sans CJK SC Bold, and convert them to paths.
+- [ ] Step 2: Small-size legibility: at 32 and 16 px the arrow strokes and `EN` must stay readable. If not, make a simplified small variant (thicker strokes, no border) for the 16/32 ICO entries, and say so in the report.
+- [ ] Step 3: Render the 1024 PNG with transparent corners outside the rounded tile, then generate all icons with the Tauri CLI. Check that `icon.ico` contains 16/24/32/48/64/256.
+- [ ] Step 4: Contact sheet at 256/64/32/16 for the controller: `/mnt/disk2/lyc/SpecOS/Project/ui-preview/icon-final.png` (not committed).
+- [ ] Step 5: Commit, push, CI green (the installer uses the new icon).
