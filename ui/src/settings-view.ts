@@ -32,7 +32,7 @@ export function defaultEngineChoices(
     ...engines.filter((e) => !e.id.startsWith("openai:")).map((e): [string, string] => [e.id, e.name]),
     ...profiles.map((p): [string, string] => [`openai:${p.id}`, p.name.trim() || "(unnamed profile)"]),
   ];
-  return { options, value: options.some(([id]) => id === current) ? current : "claude" };
+  return { options, value: options.some(([id]) => id === current) ? current : "google-free" };
 }
 
 export function rowsToSettings(base: Settings | api.SettingsDto, rows: SettingsRows): Settings {

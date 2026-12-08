@@ -87,8 +87,8 @@ describe("defaultEngineChoices", () => {
   it("keeps a valid choice, including an unsaved profile", () => {
     expect(defaultEngineChoices(engines, [prof("new", "Mine")], "openai:new").value).toBe("openai:new");
   });
-  it("resets to claude when the chosen profile was removed", () => {
-    expect(defaultEngineChoices(engines, [], "openai:old").value).toBe("claude");
+  it("resets to google-free when the chosen profile was removed", () => {
+    expect(defaultEngineChoices(engines, [], "openai:old").value).toBe("google-free");
   });
 });
 
