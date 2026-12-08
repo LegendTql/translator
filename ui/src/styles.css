@@ -474,6 +474,14 @@ html[data-layout="side"] .foot .to-stacked { display: block; }
 /* Quick jump: the output text matching the input caret. No padding or border, so nothing moves. */
 .output .jump { background: var(--jump-bg); color: var(--jump-fg); border-radius: 2px; box-shadow: 0 0 0 1px var(--jump-edge); }
 
+/* Windows High Contrast: the system highlight pair. The mirror opts out of forcing so its text stays invisible
+   (the textarea draws the text); its mark gets the Mark background. */
+@media (forced-colors: active) {
+  .mirror, .output .jump { forced-color-adjust: none; }
+  .mirror mark.jump { background: Mark; }
+  .output .jump { background: Mark; color: MarkText; box-shadow: none; }
+}
+
 /* Markdown view: the raw text */
 .output pre.raw {
   margin: 0;

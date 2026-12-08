@@ -145,7 +145,8 @@ const WESTERN_END = ".!?";
 const CJK_END = "。！？";
 // After the end punctuation and still part of the sentence: closing quotes and brackets, Markdown emphasis.
 const CLOSERS = "\"')]}*_~”’」』）》】";
-const ABBREVIATION = /(?:^|[^\p{L}\p{N}.])(?:e\.g|i\.e|etc|vs|cf|approx|mr|mrs|ms|dr|prof|st|jr|sr)$/iu;
+// e.g., i.e. and etc. in any case; titles only capitalised and vs./cf. only lowercase, so "100 ms." or "st." end a sentence.
+const ABBREVIATION = /(?:^|[^\p{L}\p{N}.])(?:[eE]\.[gG]|[iI]\.[eE]|[eE]tc|Mrs?|Ms|Dr|Prof|St|Jr|Sr|vs|cf)$/u;
 // Like md::bare_urls: printable ASCII except < > ( ) [ ] " ' and backtick; trailing .,;:!? are not part of it.
 const URL = /https?:\/\/(?:(?![<>()[\]"'`])[\x21-\x7e])+/g;
 const CODE_SPAN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g;
@@ -160,8 +161,8 @@ function protectedRanges(text: string, extra: Span[]): Span[] {
 
 /**
  * Sentence spans of `text`, trimmed, punctuation kept. Splits after . ! ? followed by whitespace or the end
- * and directly after 。！？; never inside inline code, URLs or `protect`, nor after e.g., i.e., etc. and
- * similar abbreviations. Closing quotes, brackets and emphasis markers stay with their sentence.
+ * and directly after 。！？; never inside inline code, URLs or `protect`, nor after e.g., i.e., etc., titles
+ * (Dr., Mr.…) and vs./cf. Closing quotes, brackets and emphasis markers stay with their sentence.
  */
 export function splitSentences(text: string, protect: Span[] = []): Span[] {
   const guarded = protectedRanges(text, protect);

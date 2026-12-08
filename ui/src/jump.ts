@@ -25,10 +25,14 @@ export interface Jump {
   detach(): void;
 }
 
-/** A rendered block: its element and the text nodes that make up its text, in order. */
+/** A piece of a block's text: a text node, or a <br>, which is a "\n" (render.ts renders soft breaks as <br>). */
+type Piece = Text | HTMLBRElement;
+const pieceText = (n: Piece) => (n.nodeType === Node.TEXT_NODE ? (n as Text).data : "\n");
+
+/** A rendered block: its element and the pieces that make up its text, in order. */
 interface OutBlock extends OutText {
   el: Element;
-  nodes: Text[];
+  nodes: Piece[];
 }
 
 const BLOCK_SELECTOR = "p, h1, h2, h3, h4, h5, h6, li, th, td, pre";
@@ -37,10 +41,10 @@ const BLOCK_TAGS = new Set([
   "H3", "H4", "H5", "H6", "HEADER", "HR", "LI", "MAIN", "NAV", "OL", "P", "PRE", "SECTION", "TABLE", "UL",
 ]);
 
-/** Text nodes under `nodes`, skipping nested blocks (they are blocks of their own). */
-function inlineText(nodes: Iterable<Node>, into: Text[]): void {
+/** Text nodes and <br>s under `nodes`, skipping nested blocks (they are blocks of their own). */
+function inlineText(nodes: Iterable<Node>, into: Piece[]): void {
   for (const n of nodes) {
-    if (n.nodeType === Node.TEXT_NODE) into.push(n as Text);
+    if (n.nodeType === Node.TEXT_NODE || (n as Element).tagName === "BR") into.push(n as Piece);
     else if (n.nodeType === Node.ELEMENT_NODE && !BLOCK_TAGS.has((n as Element).tagName)) inlineText(n.childNodes, into);
   }
 }
@@ -55,9 +59,9 @@ function ownChildren(li: Element): Node[] {
   return own;
 }
 
-/** The text nodes that make up a block's text, in order: all of a code block's, else its inline text. */
-function blockNodes(el: Element): Text[] {
-  const nodes: Text[] = [];
+/** The pieces that make up a block's text, in order: all of a code block's text nodes, else its inline text. */
+function blockNodes(el: Element): Piece[] {
+  const nodes: Piece[] = [];
   if (el.tagName === "PRE") {
     const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
@@ -77,14 +81,15 @@ export function outputBlocks(root: Element): OutBlock[] {
     const code = el.tagName === "PRE";
     if (!code && el.closest("pre")) continue;
     const nodes = blockNodes(el);
-    const text = nodes.map((n) => n.data).join("");
+    const text = nodes.map(pieceText).join("");
     if (!code && text.trim() === "") continue;
     // Text inside <code> is inline code: never split into sentences.
     const protect: Span[] = [];
     let pos = 0;
     for (const n of nodes) {
-      if (!code && n.parentElement?.closest("code")) protect.push({ start: pos, end: pos + n.data.length });
-      pos += n.data.length;
+      const len = pieceText(n).length;
+      if (!code && n.parentElement?.closest("code")) protect.push({ start: pos, end: pos + len });
+      pos += len;
     }
     blocks.push({ kind: (code ? "code" : "text") as Kind, el, nodes, text, protect });
   }
@@ -165,17 +170,17 @@ export function attachJump(deps: JumpDeps): Jump {
     clearInput();
   }
 
-  /** Wraps `span` (offsets into the block's text) in <span class="jump">, one per text node it touches. */
+  /** Wraps `span` (offsets into the block's text) in <span class="jump">, one per text node it touches; <br>s stay. */
   function wrap(block: OutBlock, span: Span): HTMLElement[] {
     const made: HTMLElement[] = [];
     let pos = 0;
     for (const node of block.nodes) {
       const from = pos;
-      pos += node.data.length;
+      pos += pieceText(node).length;
       const a = Math.max(span.start, from);
       const b = Math.min(span.end, pos);
-      if (a >= b) continue;
-      let piece = node;
+      if (a >= b || node.nodeType !== Node.TEXT_NODE) continue;
+      let piece = node as Text;
       if (a > from) piece = piece.splitText(a - from);
       if (b - a < piece.data.length) piece.splitText(b - a);
       const el = doc.createElement("span");
@@ -236,7 +241,7 @@ export function attachJump(deps: JumpDeps): Jump {
     if (el && caretText) {
       const nodes = blockNodes(el);
       const k = nodes.indexOf(caretText);
-      if (k >= 0) offset = nodes.slice(0, k).reduce((n, t) => n + t.data.length, caret!.offset);
+      if (k >= 0) offset = nodes.slice(0, k).reduce((n, t) => n + pieceText(t).length, caret!.offset);
     }
     clear();
     const m = current();

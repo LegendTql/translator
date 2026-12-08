@@ -80,6 +80,13 @@ describe("splitSentences", () => {
     expect(parts("Use e.g. this, i.e. that, etc. and 3.5 apples. Next.")).toEqual(["Use e.g. this, i.e. that, etc. and 3.5 apples.", "Next."]);
   });
 
+  it("units and lowercase words are not abbreviations; titles are only when capitalised", () => {
+    expect(parts("The timeout is 100 ms. Then retry.")).toEqual(["The timeout is 100 ms.", "Then retry."]);
+    expect(parts("Go to st. Then stop.")).toEqual(["Go to st.", "Then stop."]);
+    expect(parts("Ask Dr. Smith and Mr. Li, cf. the notes vs. the code. Done.")).toEqual(["Ask Dr. Smith and Mr. Li, cf. the notes vs. the code.", "Done."]);
+    expect(parts("E.g. this. Next")).toEqual(["E.g. this.", "Next"]);
+  });
+
   it("closing quotes, brackets and emphasis stay with their sentence", () => {
     expect(parts('**Bold.** Next "Quote." Done')).toEqual(["**Bold.**", 'Next "Quote."', "Done"]);
     expect(parts("他说：“好。”然后走了。")).toEqual(["他说：“好。”", "然后走了。"]);

@@ -234,6 +234,18 @@ describe("styles.css", () => {
     }
   });
 
+  it("quick jump: Windows High Contrast draws both highlights in the system Mark colours", () => {
+    const at = css.indexOf("@media (forced-colors: active)");
+    expect(at, "forced-colors rule").toBeGreaterThan(-1);
+    const media = css.slice(css.indexOf("{", at) + 1, css.indexOf("\n}", at));
+    const rules = Object.fromEntries([...media.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => [m[1].trim(), m[2]]));
+    expect(rules[".mirror mark.jump"]).toMatch(/background:\s*Mark;/);
+    expect(rules[".output .jump"]).toMatch(/background:\s*Mark;/);
+    expect(rules[".output .jump"]).toMatch(/color:\s*MarkText;/);
+    // Not forced back to Canvas / CanvasText; the mirror's own text stays invisible.
+    expect(rules[".mirror, .output .jump"]).toMatch(/forced-color-adjust:\s*none;/);
+  });
+
   it("without any script the card still appears: a CSS fallback reveals it after 1.5 s, even with reduced motion", () => {
     const loading = rule("html[data-loading] .card");
     expect(loading).toMatch(/visibility:\s*hidden;/);

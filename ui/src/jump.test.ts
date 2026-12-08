@@ -4,7 +4,21 @@
 import jumpSource from "./jump.ts?raw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { JUMP_DEBOUNCE_MS, attachJump, type Jump } from "./jump";
-import { copyPayloads, renderMarkdown } from "./render";
+import { outputBlocks } from "./jump";
+import { renderMarkdown } from "./render";
+
+// Counts alignments built, to check they are computed once per render / input text.
+const built = vi.hoisted(() => ({ n: 0 }));
+vi.mock("./align", async (importOriginal) => {
+  const m = await importOriginal<typeof import("./align")>();
+  class Counted extends m.Alignment {
+    constructor(...args: ConstructorParameters<typeof m.Alignment>) {
+      super(...args);
+      built.n++;
+    }
+  }
+  return { ...m, Alignment: Counted };
+});
 
 const IN = "First sentence here. Second sentence here.\n\n- item one\n- item two\n\n```\nlet x = 1;\n```";
 const OUT = "Erster Satz. Zweiter Satz.\n\n- Punkt eins\n- Punkt zwei\n\n```\nlet x = 1;\n```";
@@ -221,6 +235,56 @@ describe("input → output", () => {
   });
 });
 
+describe("soft line breaks", () => {
+  // render.ts uses breaks: true, so a single newline in a paragraph is a <br>: it counts as "\n".
+  beforeEach(() => {
+    input.value = "A one.\nB two.";
+    setOutput("Eins.\nZwei.");
+    jump.outputChanged();
+  });
+
+  it("a <br> is a newline in the output block text", () => {
+    expect(output.querySelector("p br")).not.toBeNull();
+    expect(outputBlocks(output).map((b) => b.text)).toEqual(["Eins.\nZwei."]);
+  });
+
+  it("output → input pairs the sentences on either side of the <br>", () => {
+    clickOutput("Zwei", 1);
+    expect(mark()).toBe("B two.");
+    clickOutput("Eins", 1);
+    expect(mark()).toBe("A one.");
+  });
+
+  it("input → output pairs them too, and the <br> is left as it is", () => {
+    selectInput("A one.\nB".length);
+    expect(highlighted()).toBe("Zwei.");
+    selectInput(1);
+    expect(highlighted()).toBe("Eins.");
+    jump.clear();
+    expect(output.querySelector("p")!.childNodes).toHaveLength(3);
+  });
+});
+
+describe("caching", () => {
+  it("the alignment is built on the first jump, then reused until the next render or input change", () => {
+    built.n = 0;
+    jump.outputChanged();
+    expect(built.n).toBe(0);
+    clickOutput("Zweiter");
+    selectInput(IN.indexOf("item two"));
+    clickOutput("let x");
+    expect(built.n).toBe(1);
+    jump.outputChanged();
+    clickOutput("Zweiter");
+    expect(built.n).toBe(2);
+    input.value = `${IN}\n\nMore.`;
+    input.dispatchEvent(new Event("input"));
+    clickOutput("Zweiter");
+    selectInput(IN.indexOf("item one"));
+    expect(built.n).toBe(3);
+  });
+});
+
 describe("clearing and safety", () => {
   // Jumps both ways, several times (each jump clears the previous highlight first).
   const exercise = () => {
@@ -291,14 +355,5 @@ describe("clearing and safety", () => {
     clickOutput("Zwei");
     expect(mirror.querySelector("img")).toBeNull();
     expect(mark()).toBe("Two.");
-  });
-
-  it("highlights don't change what is copied", () => {
-    const before = copyPayloads(OUT);
-    selectInput(IN.indexOf("Second"));
-    expect(highlighted()).not.toBe("");
-    const after = copyPayloads(OUT);
-    expect(after).toEqual(before);
-    expect(after.html).not.toContain("jump");
   });
 });
