@@ -114,6 +114,7 @@ fn unknown_language_code_falls_back() {
     v["fallback_target"] = serde_json::json!("fr-FR");
     std::fs::write(&p, v.to_string()).unwrap();
     assert_eq!(load(&p), Settings::default());
+    assert_eq!(std::fs::read_to_string(dir.path().join("settings.json.bad")).unwrap(), v.to_string());
 }
 
 #[test]
@@ -124,4 +125,37 @@ fn newer_version_falls_back() {
     v["version"] = serde_json::json!(2);
     std::fs::write(&p, v.to_string()).unwrap();
     assert_eq!(load(&p), Settings::default());
+    assert_eq!(std::fs::read_to_string(dir.path().join("settings.json.bad")).unwrap(), v.to_string());
+}
+
+#[test]
+fn version_zero_falls_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("settings.json");
+    let mut v = serde_json::to_value(Settings::default()).unwrap();
+    v["version"] = serde_json::json!(0);
+    std::fs::write(&p, v.to_string()).unwrap();
+    assert_eq!(load(&p), Settings::default());
+    assert!(dir.path().join("settings.json.bad").exists());
+}
+
+#[test]
+fn invalid_settings_fall_back_and_back_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("settings.json");
+    let mut v = serde_json::to_value(Settings::default()).unwrap();
+    v["debounce_ms"] = serde_json::json!(5);
+    std::fs::write(&p, v.to_string()).unwrap();
+    assert_eq!(load(&p), Settings::default());
+    assert_eq!(std::fs::read_to_string(dir.path().join("settings.json.bad")).unwrap(), v.to_string());
+}
+
+#[test]
+fn bad_backup_overwrites_older_bad() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("settings.json");
+    std::fs::write(dir.path().join("settings.json.bad"), "old").unwrap();
+    std::fs::write(&p, "new garbage").unwrap();
+    load(&p);
+    assert_eq!(std::fs::read_to_string(dir.path().join("settings.json.bad")).unwrap(), "new garbage");
 }

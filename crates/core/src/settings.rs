@@ -122,7 +122,7 @@ pub fn load(path: &Path) -> Settings {
         return Settings::default();
     };
     match serde_json::from_slice::<Settings>(&text) {
-        Ok(s) if s.version <= CURRENT_VERSION => s,
+        Ok(s) if s.version == CURRENT_VERSION && s.validate().is_ok() => s,
         _ => {
             let mut bad = path.as_os_str().to_owned();
             bad.push(".bad");
