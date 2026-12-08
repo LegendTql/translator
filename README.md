@@ -84,6 +84,31 @@ run's `translator-windows-installer` artifact.
   connection or proxy (Settings › Network)". For a local server (`localhost`, `127.x.x.x`,
   `[::1]`) it asks whether the server is running instead.
 
+## Window and appearance
+
+- **Frameless window.** The window is the rounded card itself, floating in a small
+  transparent margin. Drag it by the header (the empty parts, the badge and hints);
+  double-click the header to maximise or restore. Minimise and close are at the header's
+  right. Resize from any edge or corner of the card. Win+Arrow snaps it like any window.
+  With Settings open, the dimmed header still drags the window, and minimise and close
+  still work. The native title bar's snap-layout hover menu is not available.
+- **Appearance** (Settings › Appearance) applies live while you choose; Cancel or Esc
+  restores what was saved. Colour mode (System, Light, Dark); layout; accent colour (six
+  presets or a custom colour; button text stays readable, the colour is darkened if
+  needed); interface and code fonts, from the fonts installed on Windows (the first entry
+  is the bundled default); text size 12–20 px for the input and output text (the rest of
+  the window scales with it).
+- **Layout.** Input above output (stacked) or input left, output right (side by side).
+  Switch with the footer button next to Rendered/Markdown, or in Settings › Appearance ›
+  Layout. Drag the divider to resize; the position is kept separately for each layout.
+  Below 760 px of window width, side by side is drawn stacked (the setting is kept).
+- **Quick jump** (Rendered view). Click a sentence in the output: the matching input
+  text is highlighted and the cursor moves there. Click or select text in the input: the
+  matching output sentence is highlighted and scrolled into view. Esc, a click on text
+  that has no match, or editing the input clears the highlight. When the output's
+  structure differs from the input (e.g. a different number of paragraphs) there is no
+  jump.
+
 ## Where settings and keys live
 
 - **Settings:** `settings.json` in the app config dir —
@@ -108,7 +133,8 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 2. Paste an English code-agent Markdown answer. It becomes Chinese, rendered with
    headings, lists and tables; code blocks are identical; zero clicks. Repeat with a keyed
    engine after adding its key in Settings.
-3. Chinese text translates to English; Ctrl+D flips the direction; Ctrl+L clears the input.
+3. Chinese text translates to English; Ctrl+D flips the direction; Ctrl+L clears the input,
+   and Ctrl+Z brings the text back.
 4. Ctrl+Shift+C: pasting into a code agent gives Markdown. Ctrl+Alt+C: pasting into
    Word or email keeps the formatting.
 5. Ctrl+M shows the raw Markdown; links open in the default browser.
@@ -123,7 +149,29 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 9. Switching back to the app (Alt+Tab or a click on the title bar) puts the cursor in the
    input without moving the selection. Ctrl+L empties it.
 10. A finished translation is on the clipboard and the Copy button shows "Copied"; turn
-    this off in Settings › Behavior › Copy result automatically.
+    this off in Settings › Behavior › Copy result automatically. Copying part of the output
+    (or pressing Copy) while a long translation is still streaming keeps that copy: the
+    finished translation does not overwrite it.
+11. Window: the card has rounded corners and no grey frame. Drag it by the header;
+    double-click the header to maximise (square corners, no margin) and again to restore.
+    Resize from each of the four edges and four corners (the cursor changes over them).
+    Win+Left / Win+Right snap it to half the screen, Win+Up maximises. Minimise and close
+    work, also while Settings is open, and the window can be dragged by the dimmed header
+    then.
+12. Appearance: open Settings › Appearance. Light and Dark switch at once; System follows
+    Windows. Pick each accent preset and a custom colour: buttons and links change, button
+    text stays readable. The interface and code font lists show the installed fonts;
+    choosing one changes the text at once. Text size 12–20 changes the input and output
+    text. Cancel (or Esc) puts everything back; Save keeps it after a restart.
+13. Layout: the footer layout button switches between stacked and side by side, and the
+    choice survives a restart. Drag the divider in each layout; each keeps its own position.
+    Make the window narrower than 760 px in side by side: it is drawn stacked; widen it
+    and it is side by side again.
+14. Quick jump: translate a few paragraphs. Click a sentence in the output: the matching
+    input sentence turns yellow and the cursor is there. Click or select in the input: the
+    matching output sentence is highlighted and scrolled into view. Esc clears both. In
+    the Markdown view there is no jump. Ctrl+Alt+C after a jump pastes without the
+    highlight; so does selecting output text and pressing Ctrl+C.
 
 Note: Ctrl+Alt+C is the same as AltGr+C on some keyboard layouts and may clash with
 typing there; Ctrl+Shift+C and the Copy formatted button still work.
