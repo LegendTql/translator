@@ -1,0 +1,234 @@
+// History page: an in-window overlay like Settings, built with DOM APIs (entry text only via textContent).
+import * as api from "./api";
+import type { HistoryEntry } from "./api";
+import { filterEntries, groupByDay, timeLabel } from "./history";
+
+export interface HistoryOptions {
+  /** Called with the entry the user chose; the page closes right after. */
+  onOpen(entry: HistoryEntry): void;
+}
+
+let open = false;
+export const isHistoryOpen = (): boolean => open;
+
+function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: Partial<HTMLElementTagNameMap[K]> = {},
+  ...kids: (Node | string)[]
+): HTMLElementTagNameMap[K] {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+}
+
+/** Opens the page and resolves when it closes. */
+export async function openHistory(opts: HistoryOptions): Promise<void> {
+  if (open) return;
+  open = true;
+  try {
+    const entries = await api.listHistory().catch((err) => {
+      console.error("loading history failed:", err);
+      return [] as HistoryEntry[];
+    });
+    await show(entries, opts);
+  } finally {
+    open = false;
+  }
+}
+
+function show(all: HistoryEntry[], opts: HistoryOptions): Promise<void> {
+  return new Promise((resolve) => {
+    let query = "";
+    let starredOnly = false;
+    let selected: string | null = null;
+    let visible: HistoryEntry[] = [];
+
+    const searchBox = h("input", { type: "search", className: "search", placeholder: "Search", autocomplete: "off", spellcheck: false });
+    searchBox.setAttribute("aria-label", "Search history");
+    const starFilter = h("button", { type: "button", className: "star-filter", textContent: "★ only" });
+    starFilter.setAttribute("aria-pressed", "false");
+    const error = h("div", { className: "error", role: "alert", hidden: true });
+    const list = h("div", { className: "history-list", role: "listbox", ariaLabel: "History" });
+    const panel = h(
+      "div",
+      { className: "history-panel sheet", role: "dialog", ariaModal: "true", ariaLabel: "History" },
+      h("h2", { textContent: "History" }),
+      h("div", { className: "history-tools" }, searchBox, starFilter),
+      list,
+      error,
+    );
+    const overlay = h("div", { className: "overlay" }, panel);
+    // The window can be dragged by the scrim; the panel starts below the header (see settings-view.ts).
+    overlay.setAttribute("data-tauri-drag-region", "");
+    const bar = document.querySelector<HTMLElement>("header.bar");
+    const fitBelowBar = () => bar && overlay.style.setProperty("--bar-h", `${bar.offsetHeight}px`);
+    fitBelowBar();
+    const barSize = bar && typeof ResizeObserver === "function" ? new ResizeObserver(fitBelowBar) : null;
+    if (bar) barSize?.observe(bar);
+
+    const rowEl = (id: string) => [...list.querySelectorAll<HTMLElement>('[role="option"]')].find((r) => r.dataset.id === id);
+    const showError = (msg: string) => {
+      error.textContent = msg;
+      error.hidden = msg === "";
+    };
+
+    function close(): void {
+      barSize?.disconnect();
+      document.removeEventListener("keydown", onEsc, true);
+      overlay.remove();
+      resolve();
+    }
+    function choose(entry: HistoryEntry): void {
+      close();
+      opts.onOpen(entry);
+    }
+    function onEsc(e: KeyboardEvent): void {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      close();
+    }
+
+    function select(id: string | null, focus = false): void {
+      selected = id;
+      for (const r of list.querySelectorAll<HTMLElement>('[role="option"]')) {
+        const on = r.dataset.id === id;
+        r.setAttribute("aria-selected", String(on));
+        r.tabIndex = on ? 0 : -1;
+      }
+      if (focus && id) {
+        const r = rowEl(id);
+        r?.focus();
+        r?.scrollIntoView?.({ block: "nearest" });
+      }
+    }
+
+    function render(): void {
+      visible = filterEntries(all, query, starredOnly);
+      if (!visible.some((e) => e.id === selected)) selected = visible[0]?.id ?? null;
+      list.replaceChildren();
+      if (visible.length === 0) {
+        list.append(h("p", { className: "empty", textContent: all.length === 0 ? "No saved translations yet. Press Ctrl+Enter to translate and save." : "No matches" }));
+        return;
+      }
+      for (const g of groupByDay(visible, Date.now())) {
+        list.append(h("h3", { textContent: g.label }));
+        for (const e of g.entries) list.append(row(e));
+      }
+      select(selected);
+    }
+
+    function row(e: HistoryEntry): HTMLElement {
+      const star = h("button", { type: "button", className: "star icon", textContent: e.starred ? "★" : "☆" });
+      star.setAttribute("aria-label", e.starred ? "Unstar" : "Star");
+      star.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        void toggleStar(e);
+      });
+      const del = h("button", { type: "button", className: "del icon", textContent: "×" });
+      del.setAttribute("aria-label", "Delete");
+      del.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        void remove(e);
+      });
+      const r = h(
+        "div",
+        { className: "entry", role: "option" },
+        h("span", { className: "time", textContent: timeLabel(e.created_at) }),
+        star,
+        h("div", { className: "text" }, h("div", { className: "src", textContent: e.source_text }), h("div", { className: "out", textContent: e.output })),
+        del,
+      );
+      r.dataset.id = e.id;
+      r.addEventListener("click", () => choose(e));
+      return r;
+    }
+
+    const failed = (err: unknown) => showError(`Couldn't update history: ${err}`);
+    const keepFocus = () => (list.contains(document.activeElement) ? selected : null);
+
+    async function toggleStar(e: HistoryEntry): Promise<void> {
+      const focusId = keepFocus();
+      try {
+        await api.starHistory(e.id, !e.starred);
+      } catch (err) {
+        failed(err);
+        return;
+      }
+      showError("");
+      e.starred = !e.starred;
+      render();
+      if (focusId) select(selected, true);
+    }
+
+    async function remove(e: HistoryEntry): Promise<void> {
+      const at = visible.findIndex((v) => v.id === e.id);
+      const next = visible[at + 1] ?? visible[at - 1];
+      const hadFocus = list.contains(document.activeElement);
+      try {
+        await api.deleteHistory(e.id);
+      } catch (err) {
+        failed(err);
+        return;
+      }
+      showError("");
+      all.splice(all.indexOf(e), 1);
+      if (selected === e.id) selected = next?.id ?? null;
+      render();
+      if (hadFocus && selected) select(selected, true);
+      else if (hadFocus) searchBox.focus();
+    }
+
+    const selectedEntry = () => visible.find((e) => e.id === selected);
+    const move = (delta: number) => {
+      const i = visible.findIndex((e) => e.id === selected);
+      const next = visible[Math.min(visible.length - 1, Math.max(0, i + delta))];
+      if (next) select(next.id, true);
+    };
+
+    searchBox.addEventListener("input", () => {
+      query = searchBox.value;
+      render();
+    });
+    starFilter.addEventListener("click", () => {
+      starredOnly = !starredOnly;
+      starFilter.setAttribute("aria-pressed", String(starredOnly));
+      render();
+    });
+    panel.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      const onRow = (e.target as HTMLElement).getAttribute?.("role") === "option";
+      const inSearch = e.target === searchBox;
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        const cur = selectedEntry();
+        if (cur) void toggleStar(cur);
+      } else if (e.ctrlKey || e.altKey || e.metaKey) return;
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (inSearch && e.key === "ArrowDown") {
+          if (selected) select(selected, true);
+        } else if (onRow) move(e.key === "ArrowDown" ? 1 : -1);
+      } else if (e.key === "Enter" && (inSearch || onRow)) {
+        const cur = selectedEntry();
+        if (cur) {
+          e.preventDefault();
+          choose(cur);
+        }
+      } else if (e.key === "Delete" && onRow) {
+        e.preventDefault();
+        const cur = selectedEntry();
+        if (cur) void remove(cur);
+      }
+    });
+    // Focus on a row (click or Tab) selects it.
+    list.addEventListener("focusin", (e) => {
+      const id = (e.target as HTMLElement).dataset?.id;
+      if (id && (e.target as HTMLElement).getAttribute("role") === "option") select(id);
+    });
+
+    render();
+    document.addEventListener("keydown", onEsc, true);
+    document.body.append(overlay);
+    searchBox.focus();
+  });
+}

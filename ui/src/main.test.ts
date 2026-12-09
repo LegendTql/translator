@@ -876,3 +876,35 @@ describe("main", () => {
     expect(toast.textContent).toBe("Saved to history");
   });
 });
+
+describe("history page", () => {
+  it("Ctrl+H opens it, rests main shortcuts, and choosing an entry restores it without translating", async () => {
+    vi.mocked(api.listHistory).mockResolvedValueOnce([
+      { id: "h1", created_at: Date.now(), source_text: "From history", output: "来自历史", source: "en", target: "zh-Hans", engine: "google-free", starred: false },
+    ]);
+    const input = byId<HTMLTextAreaElement>("input");
+    input.value = "keep me";
+    vi.mocked(api.translate).mockClear();
+    key("h");
+    await flush();
+    expect(document.querySelector(".history-panel")).not.toBeNull();
+    key("l");
+    expect(input.value).toBe("keep me");
+    document.querySelector<HTMLElement>('[role="option"]')!.click();
+    await flush();
+    expect(document.querySelector(".history-panel")).toBeNull();
+    expect(input.value).toBe("From history");
+    expect(byId("output").textContent).toContain("来自历史");
+    expect(api.translate).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("the header History button opens it", async () => {
+    byId("history").click();
+    await flush();
+    expect(document.querySelector(".history-panel")).not.toBeNull();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await flush();
+    expect(document.querySelector(".history-panel")).toBeNull();
+  });
+});

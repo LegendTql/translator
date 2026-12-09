@@ -9,6 +9,7 @@ import * as api from "./api";
 import { acceptClip } from "./clipboard";
 import { attachJump, type Jump } from "./jump";
 import { copyPayloads, renderMarkdown } from "./render";
+import { isHistoryOpen, openHistory } from "./history-view";
 import { isSettingsOpen, openSettings, syncClipboardWatch } from "./settings-view";
 import { initial, statusText, update, type Effect, type Event, type State } from "./state";
 import { applyLayout, revealWithTheme } from "./theme";
@@ -24,6 +25,7 @@ const el = {
   busy: $<HTMLSpanElement>("busy"),
   target: $<HTMLSelectElement>("target"),
   engine: $<HTMLSelectElement>("engine"),
+  history: $<HTMLButtonElement>("history"),
   settings: $<HTMLButtonElement>("settings"),
   minimize: $<HTMLButtonElement>("minimize"),
   close: $<HTMLButtonElement>("close"),
@@ -374,8 +376,16 @@ const settings = () =>
     .catch((err) => console.error("settings failed:", err))
     .finally(() => el.input.focus());
 
+const history = () =>
+  openHistory({ onOpen: restoreEntry })
+    .catch((err) => console.error("history failed:", err))
+    .finally(() => el.input.focus());
+
+/** Only one page (Settings, History) is open at a time; the main window's shortcuts rest while it is. */
+const pageOpen = (): boolean => isSettingsOpen() || isHistoryOpen();
+
 function onKey(e: KeyboardEvent): void {
-  if (!e.ctrlKey || e.isComposing || isSettingsOpen()) return;
+  if (!e.ctrlKey || e.isComposing || pageOpen()) return;
   const k = e.key.toLowerCase();
   const isC = k === "c" || e.code === "KeyC";
   const act = (f: () => void) => {
@@ -386,6 +396,7 @@ function onKey(e: KeyboardEvent): void {
   else if (e.shiftKey && !e.altKey && isC) act(() => void copy(el.copy, false));
   else if (e.altKey && !e.shiftKey && isC) act(() => void copy(el.copyFormatted, true));
   else if (e.shiftKey || e.altKey) return;
+  else if (k === "h") act(() => void history());
   else if (k === "l") act(() => dispatch({ type: "clearInput" }));
   else if (k === "d") act(() => dispatch({ type: "cycleSource" }));
   else if (k === "m") act(() => dispatch({ type: "toggleView" }));
@@ -420,7 +431,7 @@ function wireWindow(): void {
 
 // The cursor goes to the input whenever the window is activated; the selection is kept.
 function focusInput(): void {
-  if (!isSettingsOpen()) el.input.focus();
+  if (!pageOpen()) el.input.focus();
 }
 
 function wire(): void {
@@ -434,7 +445,7 @@ function wire(): void {
     mirror: el.mirror,
     output: el.output,
     enabled: () => state.view === "rendered" && state.engine !== "" && state.output !== "",
-    blocked: isSettingsOpen,
+    blocked: pageOpen,
   });
   // `replacedAll` must be read before the edit: does the selection cover the whole non-empty value?
   let replacedAll = false;
@@ -448,6 +459,7 @@ function wire(): void {
   });
   el.target.addEventListener("change", () => dispatch({ type: "pickTarget", target: el.target.value }));
   el.engine.addEventListener("change", () => dispatch({ type: "pickEngine", engine: el.engine.value }));
+  el.history.addEventListener("click", () => void history());
   el.settings.addEventListener("click", () => void settings());
   el.viewRendered.addEventListener("click", () => state.view !== "rendered" && dispatch({ type: "toggleView" }));
   el.viewMarkdown.addEventListener("click", () => state.view !== "markdown" && dispatch({ type: "toggleView" }));

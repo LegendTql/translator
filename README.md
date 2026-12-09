@@ -128,6 +128,18 @@ bringing the window to the front. It is off by default and the setting is saved.
   it is unavailable in every app while registered; change or clear it in Settings › Clipboard.
 - Copied text is never written to the log.
 
+## History
+
+Ctrl+Enter translates now and saves the result to history (a toast says "Saved to history");
+text translated by typing and waiting, or from the clipboard, is not saved. Open the page with
+the header's clock button or Ctrl+H. Entries are grouped by day (Today, Yesterday, then the
+date), newest first. Search matches the source text and the translation (in either language);
+**★ only** shows starred entries. ↑/↓ move through the list, Enter or a click opens an entry
+in the window without translating again, Ctrl+S stars it, Delete removes it, Esc closes the page.
+
+History keeps the latest 1,000 entries plus every starred one, in
+`%APPDATA%\app.translator.desktop\history.json`. Entry text is never written to the log.
+
 ## Where settings and keys live
 
 - **Settings:** `settings.json` in the app config dir —
@@ -202,6 +214,18 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
     copied and does not trigger a second translation.
 20. If another app already uses the shortcut (or enter an invalid one such as `Ctrl+`),
     Settings shows the error and does not save.
+21. History: translate `Hello` with Ctrl+Enter; a toast says "Saved to history". Press
+    Ctrl+Enter again without editing: History still has one entry for it.
+22. Type text and wait for it to translate, and copy text with Clipboard translation on:
+    neither appears in History.
+23. Ctrl+H (or the clock button) opens History. Entries sit under day headings (Today, and
+    older days such as `Mon, Dec 7`) with a 24-hour time.
+24. Search `你好` and `hello`: the list narrows live; text with no match shows "No matches".
+25. Star an entry (☆ button or Ctrl+S) and turn on **★ only**: only starred entries remain.
+26. Press ↓ to focus an entry and Delete: it is removed. Delete in the search box only edits text.
+27. Enter on an entry (or a click) closes History and shows its text and translation without
+    translating again; Ctrl+Enter then saves it as it is.
+28. Close and restart the app: History is still there, stars included.
 
 Note: Ctrl+Alt+C is the same as AltGr+C on some keyboard layouts and may clash with
 typing there; Ctrl+Shift+C and the Copy formatted button still work.
