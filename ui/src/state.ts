@@ -9,6 +9,8 @@ export interface State {
   output: string; truncated: boolean; notices: string[]; error: string | null; busy: boolean;
   view: "rendered" | "markdown";
   autoCopy: boolean;
+  /** The text came from the clipboard watcher: its translation is not auto-copied. */
+  fromClipboard: boolean;
   /** The user copied (Ctrl+C in the output, a Copy button) while the request was in flight: no auto-copy for it. */
   manualCopy: boolean;
   lastOk: { text: string; source: string; target: string; engine: string } | null;
@@ -21,7 +23,7 @@ export type Event =
   | { type: "cycleEngine" } | { type: "pickEngine"; engine: string } | { type: "toggleView" }
   | { type: "translation"; seq: number; update: Update }
   | { type: "enginesChanged"; engines: string[]; engine: string }
-  | { type: "clearInput" } | { type: "settingsChanged"; autoCopy: boolean } | { type: "manualCopy" };
+  | { type: "clearInput" } | { type: "clipboardText"; text: string } | { type: "settingsChanged"; autoCopy: boolean } | { type: "manualCopy" };
 export type Effect =
   | { type: "scheduleDebounce" } | { type: "cancelDebounce" } | { type: "detect"; text: string }
   | { type: "resolve"; source: SourceChoice; text: string }
@@ -35,7 +37,7 @@ export function initial(engines: string[], engine: string, autoCopy = false): St
     source: null, sourceManual: false, target: null, targetManual: false,
     engine, engines,
     output: "", truncated: false, notices: [], error: null, busy: false,
-    view: "rendered", autoCopy, manualCopy: false, lastOk: null, inFlight: null,
+    view: "rendered", autoCopy, fromClipboard: false, manualCopy: false, lastOk: null, inFlight: null,
   };
 }
 
@@ -88,11 +90,17 @@ export function update(s: State, e: Event): [State, Effect[]] {
     case "input": {
       if (isBlank(e.text)) return clear(s, e.text);
       const reset = e.replacedAll ? { sourceManual: false, targetManual: false } : {};
-      return [{ ...s, ...reset, text: e.text }, [{ type: "scheduleDebounce" }]];
+      return [{ ...s, ...reset, text: e.text, fromClipboard: false }, [{ type: "scheduleDebounce" }]];
     }
     case "clearInput": {
       const [n, fx] = clear(s, "");
-      return [n, [...fx, { type: "focusInput" }]];
+      return [{ ...n, fromClipboard: false }, [...fx, { type: "focusInput" }]];
+    }
+    case "clipboardText": {
+      if (isBlank(e.text)) return [s, []];
+      // No debounce: the text is complete the moment it is copied.
+      const [n, fx] = startPipeline({ ...s, text: e.text, sourceManual: false, targetManual: false, fromClipboard: true });
+      return [n, [{ type: "cancelDebounce" }, ...fx]];
     }
     case "settingsChanged":
       return [{ ...s, autoCopy: e.autoCopy }, []];
@@ -151,7 +159,7 @@ export function update(s: State, e: Event): [State, Effect[]] {
         case "notice": return [{ ...s, notices: [...s.notices, u.text] }, []];
         case "done": {
           const n = { ...s, busy: false, lastOk: s.inFlight, inFlight: null };
-          return [n, s.autoCopy && !s.manualCopy && s.output !== "" ? [{ type: "copy", markdown: s.output }] : []];
+          return [n, s.autoCopy && !s.fromClipboard && !s.manualCopy && s.output !== "" ? [{ type: "copy", markdown: s.output }] : []];
         }
         case "error": return [{ ...s, busy: false, error: u.message, lastOk: null, inFlight: null }, []];
       }

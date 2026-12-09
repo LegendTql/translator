@@ -438,6 +438,9 @@ html[data-layout="side"] .foot .to-stacked { display: block; }
   background: var(--foot-bg);
 }
 .foot > button { flex: none; }
+/* The clipboard marker: pressed means copied text is being translated. */
+#clip-watch { color: var(--muted); }
+#clip-watch[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 
 /* Segmented control */
 .toggle {
@@ -574,6 +577,7 @@ html[data-layout="side"] .foot .to-stacked { display: block; }
   background: var(--sheet-bg);
   border-top: 1px solid var(--group-hair);
 }
+.settings-panel .help.error { color: var(--error); }
 .settings-panel .error { margin-top: 10px; font-size: calc(12 * var(--px)); }
 
 .settings-panel input {

@@ -6,9 +6,10 @@ import "@fontsource/inter/600.css";
 import "@fontsource/jetbrains-mono/400.css";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as api from "./api";
+import { acceptClip } from "./clipboard";
 import { attachJump, type Jump } from "./jump";
 import { copyPayloads, renderMarkdown } from "./render";
-import { isSettingsOpen, openSettings } from "./settings-view";
+import { isSettingsOpen, openSettings, syncClipboardWatch } from "./settings-view";
 import { initial, statusText, update, type Effect, type Event, type State } from "./state";
 import { applyLayout, revealWithTheme } from "./theme";
 
@@ -33,6 +34,7 @@ const el = {
   copy: $<HTMLButtonElement>("copy"),
   copyFormatted: $<HTMLButtonElement>("copy-formatted"),
   layout: $<HTMLButtonElement>("layout"),
+  clipWatch: $<HTMLButtonElement>("clip-watch"),
   error: $<HTMLDivElement>("error"),
   truncated: $<HTMLDivElement>("truncated"),
   notices: $<HTMLUListElement>("notices"),
@@ -272,12 +274,31 @@ async function toggleLayout(): Promise<void> {
   const next = before === "side" ? "stacked" : "side";
   applyLayout(next);
   try {
-    const { keys_set: _keys, ...saved } = await api.getSettings();
+    const { keys_set: _keys, shortcut_error: _err, ...saved } = await api.getSettings();
     await api.saveSettings({ ...saved, layout: next });
   } catch (err) {
     console.error("saving the layout failed:", err);
     applyLayout(before);
   }
+}
+
+// ---- Clipboard translation: the footer marker, and text copied in other apps ----
+
+let clipOn = false;
+let clipShortcut = "";
+
+function setClipMarker(on: boolean, shortcut = clipShortcut): void {
+  clipOn = on;
+  clipShortcut = shortcut;
+  el.clipWatch.setAttribute("aria-pressed", String(on));
+  el.clipWatch.title = `Translate copied text: ${on ? "on" : "off"}${shortcut ? ` (${shortcut})` : ""}`;
+}
+
+// The window is never raised or focused for these; the translation starts at once and is not auto-copied.
+function onClipboardText(text: string): void {
+  if (!acceptClip(text, { focused: document.hasFocus(), input: el.input.value })) return;
+  el.input.value = text;
+  dispatch({ type: "clipboardText", text });
 }
 
 // ---- Actions ----
@@ -407,6 +428,7 @@ function wire(): void {
   el.viewRendered.addEventListener("click", () => state.view !== "rendered" && dispatch({ type: "toggleView" }));
   el.viewMarkdown.addEventListener("click", () => state.view !== "markdown" && dispatch({ type: "toggleView" }));
   el.layout.addEventListener("click", () => void toggleLayout());
+  el.clipWatch.addEventListener("click", () => api.setClipboardWatch(!clipOn).catch((err) => console.error("clipboard toggle failed:", err)));
   el.copy.addEventListener("click", () => void copy(el.copy, false));
   el.copyFormatted.addEventListener("click", () => void copy(el.copyFormatted, true));
   // Middle-click (auxclick) too: otherwise the webview would open the link itself.
@@ -446,6 +468,8 @@ async function refreshEngines(): Promise<void> {
   const [settingsDto, engines] = await Promise.all([api.getSettings(), api.listEngines()]);
   debounceMs = settingsDto.debounce_ms;
   dispatch({ type: "settingsChanged", autoCopy: settingsDto.auto_copy });
+  // Saving emits no clipboard-watch event, so the marker follows the saved value here.
+  setClipMarker(settingsDto.clipboard_watch, settingsDto.clipboard_shortcut);
   fillEngines(engines);
   const ok = engines.filter(usable).map((e) => e.id);
   dispatch({ type: "enginesChanged", engines: ok, engine: ok.includes(state.engine) ? state.engine : (ok[0] ?? "") });
@@ -457,9 +481,15 @@ async function start(): Promise<void> {
   revealWithTheme(saved).catch((err) => console.error("applying the theme failed:", err));
   wire();
   await api.onTranslation((seq, u) => dispatch({ type: "translation", seq, update: u }));
+  await api.onClipboardText(onClipboardText);
+  await api.onClipboardWatch(({ on }) => {
+    setClipMarker(on);
+    syncClipboardWatch(on);
+  });
   const [settingsDto, languages, engines] = await Promise.all([saved, api.listLanguages(), api.listEngines()]);
   langs = languages;
   debounceMs = settingsDto.debounce_ms;
+  setClipMarker(settingsDto.clipboard_watch, settingsDto.clipboard_shortcut);
   el.target.append(...langs.targets.map((t) => option(t.tag, t.name)));
   fillEngines(engines);
   state = initial(engines.filter(usable).map((e) => e.id), initialEngine(settingsDto, engines), settingsDto.auto_copy);

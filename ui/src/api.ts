@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { writeHtml, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { noteWritten } from "./clipboard";
 import type { SourceChoice, Update } from "./state";
 
 export interface Rule { source: string; target: string }
@@ -32,8 +33,16 @@ export interface Settings {
   font_size: number;
   /** Input over output, or input left and output right (stacked below 760 px). */
   layout: "stacked" | "side";
+  /** Translate text copied in other apps. */
+  clipboard_watch: boolean;
+  /** Global shortcut that toggles `clipboard_watch`; empty for none. */
+  clipboard_shortcut: string;
 }
-export interface SettingsDto extends Settings { keys_set: Record<string, boolean> }
+export interface SettingsDto extends Settings {
+  keys_set: Record<string, boolean>;
+  /** Why the saved shortcut is not registered, if it is not. Never saved. */
+  shortcut_error: string | null;
+}
 export interface Languages {
   sources: { code: string; name: string }[];
   targets: { tag: string; name: string; base: string }[];
@@ -61,7 +70,16 @@ export function onTranslation(cb: (seq: number, u: Update) => void): Promise<Unl
   return listen<{ seq: number; update: Update }>("translation", (e) => cb(e.payload.seq, e.payload.update));
 }
 
-export const copyMarkdown = (md: string) => writeText(md);
+export const setClipboardWatch = (on: boolean) => invoke<void>("set_clipboard_watch", { on });
+export function onClipboardText(cb: (text: string) => void): Promise<UnlistenFn> {
+  return listen<{ text: string }>("clipboard-text", (e) => cb(e.payload.text));
+}
+export function onClipboardWatch(cb: (e: { on: boolean }) => void): Promise<UnlistenFn> {
+  return listen<{ on: boolean }>("clipboard-watch", (e) => cb(e.payload));
+}
+
+// Our own writes are noted first, so the clipboard watcher does not translate them back.
+export const copyMarkdown = (md: string) => (noteWritten(md), writeText(md));
 /** Sanitized HTML with the Markdown as the plain-text alternative. */
-export const copyFormatted = (html: string, md: string) => writeHtml(html, md);
+export const copyFormatted = (html: string, md: string) => (noteWritten(md), writeHtml(html, md));
 export const openExternal = (url: string) => openUrl(url);

@@ -20,6 +20,9 @@ const dto = {
   code_font: "",
   font_size: 15,
   layout: "stacked",
+  clipboard_watch: false,
+  clipboard_shortcut: "Ctrl+Alt+C",
+  shortcut_error: null as string | null,
   keys_set: { claude: false, google: false, deepseek: false, deepl: false },
 };
 
@@ -43,7 +46,7 @@ vi.mock("./api", () => ({
 }));
 
 import * as api from "./api";
-import { openSettings } from "./settings-view";
+import { openSettings, syncClipboardWatch } from "./settings-view";
 import { accentPalette } from "./theme";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -85,7 +88,7 @@ describe("settings panel", () => {
     const sheet = document.body.querySelector(".overlay > .settings-panel.sheet")!;
     expect(sheet).not.toBeNull();
     const titles = [...sheet.querySelectorAll("section > h3")].map((h) => h.textContent);
-    expect(titles).toEqual(["Appearance", "Pair rules", "Fallbacks", "Engines", "Network", "Behavior"]);
+    expect(titles).toEqual(["Appearance", "Pair rules", "Fallbacks", "Engines", "Network", "Clipboard", "Behavior"]);
     for (const section of sheet.querySelectorAll("section")) expect(section.querySelector(":scope > .group"), section.textContent!).not.toBeNull();
     expect([...sheet.querySelectorAll(":scope > .actions button")].map((b) => b.textContent)).toEqual(["Cancel", "Save"]);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
@@ -314,6 +317,68 @@ describe("settings panel", () => {
       }
       esc();
       await closed;
+    });
+  });
+
+  describe("Clipboard group", () => {
+    const save = () => [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Save")!.click();
+
+    it("renders the checkbox, shortcut field and help line, and saves both fields", async () => {
+      const closed = openSettings();
+      await tick();
+      const sec = section("Clipboard");
+      expect(sec).toBeDefined();
+      expect([...document.body.querySelectorAll("section > h3")].map((h) => h.textContent).indexOf("Clipboard")).toBe(5);
+      const box = fieldIn(sec, "Translate copied text").querySelector("input")!;
+      expect(box.type).toBe("checkbox");
+      expect(box.checked).toBe(false);
+      const sc = fieldIn(sec, "Shortcut").querySelector("input")!;
+      expect(sc.value).toBe("Ctrl+Alt+C");
+      expect(sc.placeholder).toBe("e.g. Ctrl+Alt+C");
+      expect(sec.querySelector(".help")?.textContent).toBe("Works from any app. Leave empty for no shortcut.");
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
+      sc.value = "Ctrl+Shift+Y";
+      sc.dispatchEvent(new Event("input"));
+      save();
+      await closed;
+      expect(vi.mocked(api.saveSettings).mock.calls[0][0]).toMatchObject({ clipboard_watch: true, clipboard_shortcut: "Ctrl+Shift+Y" });
+      expect("shortcut_error" in vi.mocked(api.saveSettings).mock.calls[0][0]).toBe(false);
+    });
+
+    it("shows shortcut_error as a help error line", async () => {
+      vi.mocked(api.getSettings).mockResolvedValueOnce({ ...dto, layout: "stacked" as const, shortcut_error: "Can't use Ctrl+Alt+C: another app may already use it" });
+      const closed = openSettings();
+      await tick();
+      const line = section("Clipboard").querySelector(".help.error")!;
+      expect(line.textContent).toBe("Can't use Ctrl+Alt+C: another app may already use it");
+      esc();
+      await closed;
+    });
+
+    it("a save error for the shortcut shows like other save errors and keeps the sheet open", async () => {
+      vi.mocked(api.saveSettings).mockRejectedValueOnce("\"zzz\" isn't a valid shortcut");
+      const closed = openSettings();
+      await tick();
+      save();
+      await tick();
+      expect(document.body.querySelector(".settings-panel > .error")!.textContent).toBe("\"zzz\" isn't a valid shortcut");
+      esc();
+      await closed;
+    });
+
+    it("syncClipboardWatch flips the checkbox of an open sheet, so a save sends the new value", async () => {
+      const closed = openSettings();
+      await tick();
+      syncClipboardWatch(true);
+      expect(fieldIn(section("Clipboard"), "Translate copied text").querySelector("input")!.checked).toBe(true);
+      save();
+      await closed;
+      expect(vi.mocked(api.saveSettings).mock.calls[0][0].clipboard_watch).toBe(true);
+    });
+
+    it("syncClipboardWatch with no sheet open does nothing", () => {
+      expect(() => syncClipboardWatch(true)).not.toThrow();
     });
   });
 });

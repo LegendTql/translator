@@ -7,7 +7,7 @@ import { ACCENT_PRESETS, FONT_SIZE_MAX, FONT_SIZE_MIN, applyTheme, clampFontSize
 export type SettingsRows = Pick<
   Settings,
   | "rules" | "fallback_target" | "fallback_target_alt" | "default_engine" | "debounce_ms" | "claude_model" | "deepseek_model" | "openai_profiles" | "proxy_url" | "auto_copy"
-  | "theme_mode" | "accent" | "ui_font" | "code_font" | "font_size" | "layout"
+  | "theme_mode" | "accent" | "ui_font" | "code_font" | "font_size" | "layout" | "clipboard_watch" | "clipboard_shortcut"
 >;
 
 /** Appends a rule for the first source without one, targeting `fallback`; unchanged if all have one. */
@@ -38,7 +38,7 @@ export function defaultEngineChoices(
 }
 
 export function rowsToSettings(base: Settings | api.SettingsDto, rows: SettingsRows): Settings {
-  const { keys_set: _keys, ...plain } = base as Partial<api.SettingsDto> & Settings;
+  const { keys_set: _keys, shortcut_error: _err, ...plain } = base as Partial<api.SettingsDto> & Settings;
   return {
     ...plain,
     ...rows,
@@ -56,6 +56,7 @@ export function rowsToSettings(base: Settings | api.SettingsDto, rows: SettingsR
     ui_font: rows.ui_font.trim(),
     code_font: rows.code_font.trim(),
     font_size: clampFontSize(rows.font_size),
+    clipboard_shortcut: rows.clipboard_shortcut.trim(),
   };
 }
 
@@ -77,6 +78,12 @@ export interface SettingsOptions {
 
 let open = false;
 export const isSettingsOpen = (): boolean => open;
+
+let syncWatch: ((on: boolean) => void) | null = null;
+/** The clipboard switch changed elsewhere (footer, shortcut): an open sheet follows, so a save keeps it. */
+export function syncClipboardWatch(on: boolean): void {
+  syncWatch?.(on);
+}
 
 function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -154,6 +161,8 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       code_font: dto.code_font,
       font_size: dto.font_size,
       layout: dto.layout,
+      clipboard_watch: dto.clipboard_watch,
+      clipboard_shortcut: dto.clipboard_shortcut,
     };
     // What Cancel and Esc go back to: the theme as last saved.
     let savedTheme = themeOf(dto);
@@ -266,6 +275,15 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
 
     const autoCopy = h("input", { type: "checkbox", checked: rows.auto_copy });
     autoCopy.addEventListener("change", () => (rows.auto_copy = autoCopy.checked));
+
+    const watch = h("input", { type: "checkbox", checked: rows.clipboard_watch });
+    watch.addEventListener("change", () => (rows.clipboard_watch = watch.checked));
+    syncWatch = (on) => {
+      rows.clipboard_watch = on;
+      watch.checked = on;
+    };
+    const shortcut = text(rows.clipboard_shortcut, (v) => (rows.clipboard_shortcut = v));
+    Object.assign(shortcut, { placeholder: "e.g. Ctrl+Alt+C", autocomplete: "off", spellcheck: false });
 
     // ---- Appearance: every change previews on the whole window at once ----
     const preview = () => applyTheme(themeOf(rows));
@@ -395,6 +413,12 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
         field("Proxy (optional)", proxy),
         h("p", { className: "help", textContent: "Leave empty to use Windows' proxy settings" }),
       ),
+      group("Clipboard",
+        field("Translate copied text", watch),
+        field("Shortcut", shortcut),
+        h("p", { className: "help", textContent: "Works from any app. Leave empty for no shortcut." }),
+        ...(dto.shortcut_error ? [h("p", { className: "help error", role: "alert", textContent: dto.shortcut_error })] : []),
+      ),
       group("Behavior",
         field("Debounce (ms)", debounce),
         field("Default engine", defaultSelect),
@@ -415,6 +439,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     if (bar) barSize?.observe(bar);
 
     function close(): void {
+      syncWatch = null;
       barSize?.disconnect();
       // Unsaved appearance changes were only a preview.
       applyTheme(savedTheme);

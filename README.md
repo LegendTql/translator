@@ -109,6 +109,23 @@ run's `translator-windows-installer` artifact.
   structure differs from the input (e.g. a different number of paragraphs) there is no
   jump.
 
+## Translating copied text
+
+Turn it on with the footer's **Clipboard** button, with Ctrl+Alt+C from any app (a
+notification confirms On or Off), or in Settings › Clipboard › Translate copied text. While
+it is on, text you copy in another app is put in the input and translated at once, without
+bringing the window to the front. It is off by default and the setting is saved.
+
+- Only text is used. Text with no letters (such as `12345`), text over the engine's length
+  limit, images, and copies a
+  password manager marks as private (the Windows do-not-monitor and clipboard-history
+  formats) are ignored. Copies made while this window is focused are ignored.
+- The translation is never copied back automatically, so pasting still gives what you
+  copied. The text this app copies itself (Copy buttons, auto-copy) is not translated again.
+- The shortcut can be changed or cleared in Settings › Clipboard. If another app already
+  uses it, Settings shows the error and the shortcut stays unregistered.
+- Copied text is never written to the log.
+
 ## Where settings and keys live
 
 - **Settings:** `settings.json` in the app config dir —
@@ -172,8 +189,21 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
     matching output sentence is highlighted and scrolled into view. Esc clears both. In
     the Markdown view there is no jump. Ctrl+Alt+C after a jump pastes without the
     highlight; so does selecting output text and pressing Ctrl+C.
+15. Clipboard translation: turn on the footer's Clipboard button (it looks pressed). Copy
+    English text in Notepad: the app translates it without coming to the front, and
+    pasting still gives the English.
+16. Ctrl+Alt+C from any app toggles it and shows a "Clipboard translation: on/off"
+    notification; the footer marker follows, also while Settings is open.
+17. Copying `12345` or an image does nothing.
+18. A password copied from a password manager is ignored.
+19. With Settings › Behavior › Copy result automatically on, a translation you typed is
+    copied and does not trigger a second translation.
+20. If another app already uses the shortcut (or enter an invalid one such as `Ctrl+`),
+    Settings shows the error and does not save.
 
-Note: Ctrl+Alt+C is the same as AltGr+C on some keyboard layouts and may clash with
+Note: the default clipboard shortcut, Ctrl+Alt+C, is also the in-app Copy formatted key;
+while the shortcut is registered, change or clear it in Settings › Clipboard to use
+Copy formatted by key (its button always works). Ctrl+Alt+C is the same as AltGr+C on some keyboard layouts and may clash with
 typing there; Ctrl+Shift+C and the Copy formatted button still work.
 
 ## Adding a language

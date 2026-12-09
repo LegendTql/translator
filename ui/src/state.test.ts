@@ -405,4 +405,44 @@ describe("state", () => {
     const on = run(s, { type: "settingsChanged", autoCopy: true })[0];
     expect(update(on, done(on))[1]).toEqual([{ type: "copy", markdown: "hola" }]);
   });
+
+  describe("clipboardText", () => {
+    const clip = (text: string): Event => ({ type: "clipboardText", text });
+
+    it("starts the pipeline at once, with no debounce", () => {
+      const [s, fx] = update(base(), clip("hello there"));
+      expect(s).toMatchObject({ text: "hello there", fromClipboard: true, sourceManual: false, targetManual: false });
+      expect(types(fx)).toEqual(["cancelDebounce", "detect"]);
+      expect(types(fx)).not.toContain("scheduleDebounce");
+    });
+
+    it("resets manual source and target picks", () => {
+      const s0 = { ...base(), sourceManual: true, targetManual: true };
+      const [s] = update(s0, clip("hello"));
+      expect(s).toMatchObject({ sourceManual: false, targetManual: false });
+    });
+
+    it("a blank text changes nothing", () => {
+      const s = base();
+      const [n, fx] = update(s, clip("  \n "));
+      expect(n).toEqual(s);
+      expect(fx).toEqual([]);
+    });
+
+    it("its translation is not auto-copied, but a later typed one is", () => {
+      let s = run({ ...base(), autoCopy: true }, clip("hello"), { type: "detected", detection: det("en", ["en"]) }, resolved("zh-Hans"))[0];
+      expect(s.fromClipboard).toBe(true);
+      s = run(s, chunk(s, "hola"))[0];
+      expect(update(s, done(s))[1]).toEqual([]);
+      s = run(finished(s), input("hello again"), { type: "debounceFired" }, { type: "detected", detection: det("en", ["en"]) }, resolved("zh-Hans", "hello again"))[0];
+      expect(s.fromClipboard).toBe(false);
+      s = run(s, chunk(s, "hola"))[0];
+      expect(update(s, done(s))[1]).toEqual([{ type: "copy", markdown: "hola" }]);
+    });
+
+    it("clearInput also clears the flag", () => {
+      const s = run(base(), clip("hello"), { type: "clearInput" })[0];
+      expect(s.fromClipboard).toBe(false);
+    });
+  });
 });

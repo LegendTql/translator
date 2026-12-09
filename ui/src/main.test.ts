@@ -24,6 +24,9 @@ const settingsDto = {
   code_font: "",
   font_size: 15,
   layout: "stacked",
+  clipboard_watch: false,
+  clipboard_shortcut: "Ctrl+Alt+C",
+  shortcut_error: null,
   keys_set: { claude: true },
 };
 
@@ -48,6 +51,9 @@ vi.mock("./api", () => ({
   copyMarkdown: vi.fn(async () => undefined),
   copyFormatted: vi.fn(async () => undefined),
   listFonts: vi.fn(async () => ["Arial"]),
+  setClipboardWatch: vi.fn(async () => undefined),
+  onClipboardText: vi.fn(async () => () => {}),
+  onClipboardWatch: vi.fn(async () => () => {}),
 }));
 
 // The window's focus and resize callbacks, as main.ts registered them.
@@ -101,6 +107,8 @@ let releaseSettings: () => void = () => {};
 let startupSettingsReads = 0;
 // The backend's progress events, as main.ts subscribed to them at startup.
 let emitUpdate: Parameters<typeof api.onTranslation>[0] = () => {};
+let emitClip: Parameters<typeof api.onClipboardText>[0] = () => {};
+let emitWatch: Parameters<typeof api.onClipboardWatch>[0] = () => {};
 
 /** Selectors that `@media (max-width: 760px)` hides with `display: none`. */
 function narrowHidden(): string[] {
@@ -151,6 +159,8 @@ beforeAll(async () => {
   await import("./main");
   startupSettingsReads = vi.mocked(api.getSettings).mock.calls.length;
   emitUpdate = vi.mocked(api.onTranslation).mock.calls[0][0];
+  emitClip = vi.mocked(api.onClipboardText).mock.calls[0][0];
+  emitWatch = vi.mocked(api.onClipboardWatch).mock.calls[0][0];
 });
 
 describe("main", () => {
@@ -333,7 +343,7 @@ describe("main", () => {
       // Switched at once, before the save finishes.
       expect(root.getAttribute("data-layout")).toBe("side");
       await flush();
-      const { keys_set: _k, ...saved } = settingsDto;
+      const { keys_set: _k, shortcut_error: _e, ...saved } = settingsDto;
       expect(api.saveSettings).toHaveBeenCalledWith({ ...saved, layout: "side" });
       expect(splitter().getAttribute("aria-orientation")).toBe("vertical");
     });
@@ -718,5 +728,76 @@ describe("main", () => {
   it("index.html hides the card until the theme is applied", () => {
     expect(html).toMatch(/<html lang="en" data-loading>/);
     expect(css).toMatch(/html\[data-loading\] \.card \{ visibility: hidden;/);
+  });
+
+  describe("clipboard translation", () => {
+    const input = () => byId<HTMLTextAreaElement>("input");
+    const focused = (v: boolean) => vi.spyOn(document, "hasFocus").mockReturnValue(v);
+
+    it("ignores a clipboard-text event while the window is focused", async () => {
+      const spy = focused(true);
+      input().value = "";
+      emitClip("copied while focused");
+      await flush();
+      expect(input().value).toBe("");
+      spy.mockRestore();
+    });
+
+    it("fills the input and translates at once while unfocused; an identical event translates once", async () => {
+      const spy = focused(false);
+      vi.mocked(api.translate).mockClear();
+      vi.mocked(api.copyMarkdown).mockClear();
+      emitClip("Copied from Notepad");
+      await flush();
+      expect(input().value).toBe("Copied from Notepad");
+      expect(api.translate).toHaveBeenCalledTimes(1);
+      expect(api.translate).toHaveBeenCalledWith(expect.any(Number), "google-free", "Copied from Notepad", expect.anything(), "zh-Hans");
+      emitClip("Copied from Notepad");
+      await flush();
+      expect(api.translate).toHaveBeenCalledTimes(1);
+      // Its result is never auto-copied (auto_copy is on in this fixture).
+      const seq = vi.mocked(api.translate).mock.lastCall![0];
+      emitUpdate(seq, { kind: "chunk", text: "hola" });
+      emitUpdate(seq, { kind: "done" });
+      await flush();
+      expect(api.copyMarkdown).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
+
+    it("clicking the marker asks for the negated value", async () => {
+      const btn = byId<HTMLButtonElement>("clip-watch");
+      expect(btn.textContent).toContain("Clipboard");
+      expect(btn.getAttribute("aria-pressed")).toBe("false");
+      btn.click();
+      expect(api.setClipboardWatch).toHaveBeenLastCalledWith(true);
+      emitWatch({ on: true });
+      expect(btn.getAttribute("aria-pressed")).toBe("true");
+      expect(btn.title).toBe("Translate copied text: on (Ctrl+Alt+C)");
+      btn.click();
+      expect(api.setClipboardWatch).toHaveBeenLastCalledWith(false);
+    });
+
+    it("a clipboard-watch event updates aria-pressed and the title", async () => {
+      const btn = byId<HTMLButtonElement>("clip-watch");
+      emitWatch({ on: false });
+      expect(btn.getAttribute("aria-pressed")).toBe("false");
+      expect(btn.title).toBe("Translate copied text: off (Ctrl+Alt+C)");
+      emitWatch({ on: true });
+      expect(btn.getAttribute("aria-pressed")).toBe("true");
+    });
+    it("after a Settings save the marker follows the saved clipboard_watch", async () => {
+      const btn = byId<HTMLButtonElement>("clip-watch");
+      emitWatch({ on: false });
+      key(",");
+      await flush();
+      const saved = { ...settingsDto, clipboard_watch: true, clipboard_shortcut: "Ctrl+Shift+Y" } as unknown as api.SettingsDto;
+      vi.mocked(api.getSettings).mockResolvedValue(saved);
+      [...document.querySelectorAll("button")].find((b) => b.textContent === "Save")!.click();
+      await flush();
+      vi.mocked(api.getSettings).mockResolvedValue(settingsDto as unknown as api.SettingsDto);
+      expect(btn.getAttribute("aria-pressed")).toBe("true");
+      expect(btn.title).toBe("Translate copied text: on (Ctrl+Shift+Y)");
+      expect(document.querySelector(".overlay")).toBeNull();
+    });
   });
 });
