@@ -59,6 +59,10 @@ vi.mock("./api", () => ({
     return () => {};
   }),
   onClipboardWatch: vi.fn(async () => () => {}),
+  saveHistory: vi.fn(async () => ({})),
+  listHistory: vi.fn(async () => []),
+  starHistory: vi.fn(async () => undefined),
+  deleteHistory: vi.fn(async () => undefined),
 }));
 
 // The window's focus and resize callbacks, as main.ts registered them.
@@ -854,5 +858,21 @@ describe("main", () => {
         vi.useRealTimers();
       }
     });
+  });
+  it("Ctrl+Enter saves the finished translation to history and shows a toast", async () => {
+    vi.mocked(api.saveHistory).mockClear();
+    await typeAndTranslate("Save me please");
+    const seq = vi.mocked(api.translate).mock.calls.at(-1)![0];
+    expect(api.saveHistory).not.toHaveBeenCalled();
+    emitUpdate(seq, { kind: "chunk", text: "请保存我" });
+    emitUpdate(seq, { kind: "done" });
+    await flush();
+    expect(api.saveHistory).toHaveBeenCalledTimes(1);
+    expect(api.saveHistory).toHaveBeenCalledWith({
+      source_text: "Save me please", output: "请保存我", source: "en", target: "zh-Hans", engine: "google-free",
+    });
+    const toast = byId("toast");
+    expect(toast.hidden).toBe(false);
+    expect(toast.textContent).toBe("Saved to history");
   });
 });

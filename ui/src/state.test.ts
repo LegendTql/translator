@@ -455,4 +455,96 @@ describe("state", () => {
       expect(s.fromClipboard).toBe(false);
     });
   });
+
+  describe("history saving", () => {
+    const chunk = (s: State, text: string): Event => ({ type: "translation", seq: s.seq, update: { kind: "chunk", text } });
+    const done = (s: State): Event => ({ type: "translation", seq: s.seq, update: { kind: "done" } });
+    const saves = (fx: Effect[]) => fx.filter((f) => f.type === "saveHistory");
+    const go = (save: boolean, text = "Hello"): [State, Effect[]] =>
+      run(base(), input(text), { type: "translateNow", save },
+        { type: "detected", detection: det("en") }, resolved("zh-Hans", text));
+    const finishReq = (s: State, out = "你好"): [State, Effect[]] => run(s, chunk(s, out), done(s));
+    const entry = { source_text: "Hello", output: "你好", source: "en", target: "zh-Hans", engine: "claude" };
+
+    it("ctrl_enter_saves_when_the_translation_finishes", () => {
+      const [s] = go(true);
+      const [, fx] = finishReq(s);
+      expect(saves(fx)).toEqual([{ type: "saveHistory", entry }]);
+    });
+
+    it("plain_translate_now_and_debounce_do_not_save", () => {
+      const [s] = go(false);
+      expect(saves(finishReq(s)[1])).toEqual([]);
+      const d = run(base(), input("Hello"), { type: "debounceFired" },
+        { type: "detected", detection: det("en") }, resolved("zh-Hans", "Hello"))[0];
+      expect(saves(finishReq(d)[1])).toEqual([]);
+    });
+
+    it("ctrl_enter_on_a_finished_result_saves_at_once", () => {
+      const [s] = finishReq(go(true)[0]);
+      const [, fx] = run(s, { type: "translateNow", save: true }, { type: "detected", detection: det("en") }, resolved("zh-Hans", "Hello"));
+      expect(saves(fx)).toEqual([{ type: "saveHistory", entry }]);
+      expect(types(fx)).not.toContain("translate");
+    });
+
+    it("ctrl_enter_twice_while_in_flight_saves_once", () => {
+      const [s0] = go(true);
+      const [s1, fx1] = run(s0, { type: "translateNow", save: true }, { type: "detected", detection: det("en") }, resolved("zh-Hans", "Hello"));
+      let all = [...fx1];
+      const [, fx2] = finishReq(s1);
+      all = [...all, ...fx2];
+      expect(saves(all)).toHaveLength(1);
+    });
+
+    it("edited_during_flight_saves_the_requests_text", () => {
+      const [s0] = go(true);
+      const s1 = update(s0, input("Hello world"))[0];
+      const [, fx] = finishReq(s1);
+      const saved = saves(fx);
+      expect(saved).toHaveLength(1);
+      expect((saved[0] as Extract<Effect, { type: "saveHistory" }>).entry.source_text).toBe("Hello");
+    });
+
+    it("error_saves_nothing", () => {
+      const [s0] = go(true);
+      const [s1, fx1] = run(s0, { type: "translation", seq: s0.seq, update: { kind: "error", message: "x" } });
+      expect(saves(fx1)).toEqual([]);
+      const [, fx2] = finishReq(run(s1, { type: "translateNow" }, { type: "detected", detection: det("en") }, resolved("zh-Hans", "Hello"))[0]);
+      expect(saves(fx2)).toEqual([]);
+    });
+
+    it("clipboard_translation_does_not_save", () => {
+      const s = run(base(), { type: "clipboardText", text: "Hello" }, { type: "detected", detection: det("en") }, resolved("zh-Hans", "Hello"))[0];
+      expect(saves(finishReq(s)[1])).toEqual([]);
+    });
+
+    const restoreEv = (source = "en"): Event => ({ type: "restore", entry: { source_text: "Hello", output: "你好", source, target: "zh-Hans" } });
+
+    it("restore_shows_entry_without_translating", () => {
+      const busy = inFlight();
+      const [s, fx] = update(busy, restoreEv());
+      expect(s).toMatchObject({
+        text: "Hello", output: "你好", busy: false, error: null, seq: busy.seq + 1, target: "zh-Hans",
+        source: { kind: "lang", lang: "en" }, inFlight: null,
+        lastOk: { text: "Hello", source: "en", target: "zh-Hans", engine: busy.engine },
+      });
+      expect(s.detection?.top).toBe("en");
+      expect(types(fx)).toEqual(expect.arrayContaining(["cancel", "cancelDebounce"]));
+      expect(types(fx)).not.toContain("translate");
+      expect(types(fx)).not.toContain("detect");
+      const [late, lfx] = update(s, { type: "translation", seq: busy.seq, update: { kind: "chunk", text: "x" } });
+      expect(late.output).toBe("你好");
+      expect(lfx).toEqual([]);
+      const auto = update(busy, restoreEv("auto"))[0];
+      expect(auto.source).toEqual({ kind: "auto" });
+      expect(auto.detection?.top).toBeNull();
+    });
+
+    it("ctrl_enter_after_restore_saves_without_translating", () => {
+      const [, fx] = run(base(), restoreEv(), { type: "translateNow", save: true },
+        { type: "detected", detection: det("en") }, resolved("zh-Hans", "Hello"));
+      expect(saves(fx)).toEqual([{ type: "saveHistory", entry }]);
+      expect(types(fx)).not.toContain("translate");
+    });
+  });
 });

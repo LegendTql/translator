@@ -83,3 +83,10 @@ export const copyMarkdown = (md: string) => (noteWritten(md), writeText(md));
 /** Sanitized HTML with the Markdown as the plain-text alternative. */
 export const copyFormatted = (html: string, md: string) => (noteWritten(md), writeHtml(html, md));
 export const openExternal = (url: string) => openUrl(url);
+
+export interface HistoryEntry { id: string; created_at: number; source_text: string; output: string; source: string; target: string; engine: string; starred: boolean }
+export type NewHistoryEntry = Pick<HistoryEntry, "source_text" | "output" | "source" | "target" | "engine">;
+export const listHistory = () => invoke<HistoryEntry[]>("history_list");
+export const saveHistory = (entry: NewHistoryEntry) => invoke<HistoryEntry>("history_save", { entry });
+export const starHistory = (id: string, starred: boolean) => invoke<void>("history_star", { id, starred });
+export const deleteHistory = (id: string) => invoke<void>("history_delete", { id });

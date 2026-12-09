@@ -1,3 +1,5 @@
+import type { NewHistoryEntry } from "./api";
+
 export type SourceChoice = { kind: "auto" } | { kind: "lang"; lang: string };
 export type Update = { kind: "chunk"; text: string } | { kind: "truncated" } | { kind: "notice"; text: string } | { kind: "done" } | { kind: "error"; message: string };
 export interface State {
@@ -15,22 +17,25 @@ export interface State {
   manualCopy: boolean;
   lastOk: { text: string; source: string; target: string; engine: string } | null;
   /** `fromClipboard` is the request's own flag, kept when the user edits the text while it streams. */
-  inFlight: { text: string; source: string; target: string; engine: string; fromClipboard: boolean } | null;
+  inFlight: { text: string; source: string; target: string; engine: string; fromClipboard: boolean; save: boolean } | null;
+  /** Ctrl+Enter asked to save this text; consumed by the request it starts (or by an equal finished one). */
+  saveFor: string | null;
 }
 export type Event =
-  | { type: "input"; text: string; replacedAll: boolean } | { type: "debounceFired" } | { type: "translateNow" }
+  | { type: "input"; text: string; replacedAll: boolean } | { type: "debounceFired" } | { type: "translateNow"; save?: boolean }
   | { type: "detected"; detection: { top: string | null; ranked: string[] } } | { type: "resolved"; target: string; source: SourceChoice; text: string }
   | { type: "cycleSource" } | { type: "pickTarget"; target: string }
   | { type: "cycleEngine" } | { type: "pickEngine"; engine: string } | { type: "toggleView" }
   | { type: "translation"; seq: number; update: Update }
   | { type: "enginesChanged"; engines: string[]; engine: string }
-  | { type: "clearInput" } | { type: "clipboardText"; text: string } | { type: "settingsChanged"; autoCopy: boolean } | { type: "manualCopy" };
+  | { type: "clearInput" } | { type: "clipboardText"; text: string } | { type: "settingsChanged"; autoCopy: boolean } | { type: "manualCopy" }
+  | { type: "restore"; entry: { source_text: string; output: string; source: string; target: string } };
 export type Effect =
   | { type: "scheduleDebounce" } | { type: "cancelDebounce" } | { type: "detect"; text: string }
   | { type: "resolve"; source: SourceChoice; text: string }
   | { type: "translate"; seq: number; text: string; source: SourceChoice; target: string; engine: string }
   | { type: "cancel" } | { type: "saveLastEngine"; engine: string }
-  | { type: "focusInput" } | { type: "copy"; markdown: string };
+  | { type: "focusInput" } | { type: "copy"; markdown: string } | { type: "saveHistory"; entry: NewHistoryEntry };
 
 export function initial(engines: string[], engine: string, autoCopy = false): State {
   return {
@@ -38,7 +43,7 @@ export function initial(engines: string[], engine: string, autoCopy = false): St
     source: null, sourceManual: false, target: null, targetManual: false,
     engine, engines,
     output: "", truncated: false, notices: [], error: null, busy: false,
-    view: "rendered", autoCopy, fromClipboard: false, manualCopy: false, lastOk: null, inFlight: null,
+    view: "rendered", autoCopy, fromClipboard: false, manualCopy: false, lastOk: null, inFlight: null, saveFor: null,
   };
 }
 
@@ -54,11 +59,19 @@ function translate(s: State): [State, Effect[]] {
   if (isBlank(s.text) || s.target === null) return [s, []];
   const source = s.source ?? { kind: "auto" as const };
   const req = { text: s.text, source: sourceKey(source), target: s.target, engine: s.engine };
-  if (sameRequest(s.lastOk, req) || sameRequest(s.inFlight, req)) return [s, []];
-  const flight = { ...req, fromClipboard: s.fromClipboard };
+  const wantSave = s.saveFor === s.text;
+  if (s.lastOk && sameRequest(s.lastOk, req)) {
+    if (!wantSave) return [s, []];
+    const { text, ...rest } = s.lastOk;
+    return [{ ...s, saveFor: null }, [{ type: "saveHistory", entry: { source_text: text, output: s.output, ...rest } }]];
+  }
+  if (s.inFlight && sameRequest(s.inFlight, req)) {
+    return wantSave ? [{ ...s, saveFor: null, inFlight: { ...s.inFlight, save: true } }, []] : [s, []];
+  }
+  const flight = { ...req, fromClipboard: s.fromClipboard, save: wantSave };
   const seq = s.seq + 1;
   return [
-    { ...s, seq, busy: true, output: "", truncated: false, notices: [], error: null, manualCopy: false, lastOk: null, inFlight: flight },
+    { ...s, saveFor: null, seq, busy: true, output: "", truncated: false, notices: [], error: null, manualCopy: false, lastOk: null, inFlight: flight },
     [{ type: "translate", seq, text: s.text, source, target: s.target, engine: s.engine }],
   ];
 }
@@ -81,7 +94,7 @@ function clear(s: State, text: string): [State, Effect[]] {
     {
       ...s, text, seq: s.seq + 1, detection: null, source: null, target: null,
       sourceManual: false, targetManual: false,
-      output: "", truncated: false, notices: [], error: null, busy: false, lastOk: null, inFlight: null,
+      output: "", truncated: false, notices: [], error: null, busy: false, lastOk: null, inFlight: null, saveFor: null,
     },
     [{ type: "cancel" }, { type: "cancelDebounce" }],
   ];
@@ -92,7 +105,10 @@ export function update(s: State, e: Event): [State, Effect[]] {
     case "input": {
       if (isBlank(e.text)) return clear(s, e.text);
       const reset = e.replacedAll ? { sourceManual: false, targetManual: false } : {};
-      return [{ ...s, ...reset, text: e.text, fromClipboard: false }, [{ type: "scheduleDebounce" }]];
+      return [
+        { ...s, ...reset, text: e.text, fromClipboard: false, saveFor: s.saveFor === e.text ? s.saveFor : null },
+        [{ type: "scheduleDebounce" }],
+      ];
     }
     case "clearInput": {
       const [n, fx] = clear(s, "");
@@ -101,7 +117,7 @@ export function update(s: State, e: Event): [State, Effect[]] {
     case "clipboardText": {
       if (isBlank(e.text)) return [s, []];
       // No debounce: the text is complete the moment it is copied.
-      const [n, fx] = startPipeline({ ...s, text: e.text, sourceManual: false, targetManual: false, fromClipboard: true });
+      const [n, fx] = startPipeline({ ...s, text: e.text, sourceManual: false, targetManual: false, fromClipboard: true, saveFor: null });
       return [n, [{ type: "cancelDebounce" }, ...fx]];
     }
     case "settingsChanged":
@@ -111,7 +127,7 @@ export function update(s: State, e: Event): [State, Effect[]] {
     case "debounceFired":
       return startPipeline(s);
     case "translateNow": {
-      const [n, fx] = startPipeline(s);
+      const [n, fx] = startPipeline(e.save && !isBlank(s.text) ? { ...s, saveFor: s.text } : s);
       return [n, [{ type: "cancelDebounce" }, ...fx]];
     }
     case "detected": {
@@ -150,6 +166,22 @@ export function update(s: State, e: Event): [State, Effect[]] {
       }
       return switchEngine(n, e.engine);
     }
+    case "restore": {
+      // Shows a history entry as if just translated: nothing runs, and a late update for the old request is stale.
+      const e2 = e.entry;
+      const lang = e2.source === "auto" ? null : e2.source;
+      return [
+        {
+          ...s, text: e2.source_text, output: e2.output, seq: s.seq + 1, busy: false, error: null,
+          truncated: false, notices: [], fromClipboard: false, manualCopy: false, saveFor: null,
+          target: e2.target, targetManual: false, sourceManual: false,
+          source: lang ? { kind: "lang", lang } : { kind: "auto" },
+          detection: { top: lang, ranked: lang ? [lang] : [] },
+          lastOk: { text: e2.source_text, source: e2.source, target: e2.target, engine: s.engine }, inFlight: null,
+        },
+        [{ type: "cancel" }, { type: "cancelDebounce" }],
+      ];
+    }
     case "toggleView":
       return [{ ...s, view: s.view === "rendered" ? "markdown" : "rendered" }, []];
     case "translation": {
@@ -160,9 +192,15 @@ export function update(s: State, e: Event): [State, Effect[]] {
         case "truncated": return [{ ...s, truncated: true }, []];
         case "notice": return [{ ...s, notices: [...s.notices, u.text] }, []];
         case "done": {
-          const { fromClipboard, ...req } = s.inFlight ?? { fromClipboard: false };
+          const { fromClipboard, save, ...req } = s.inFlight ?? { fromClipboard: false, save: false };
           const n = { ...s, busy: false, lastOk: s.inFlight ? (req as Request) : null, inFlight: null };
-          return [n, s.autoCopy && !fromClipboard && !s.manualCopy && s.output !== "" ? [{ type: "copy", markdown: s.output }] : []];
+          const fx: Effect[] = [];
+          if (s.autoCopy && !fromClipboard && !s.manualCopy && s.output !== "") fx.push({ type: "copy", markdown: s.output });
+          if (save && s.output !== "") {
+            const { text, ...rest } = req as Request;
+            fx.push({ type: "saveHistory", entry: { source_text: text, output: s.output, ...rest } });
+          }
+          return [n, fx];
         }
         case "error": return [{ ...s, busy: false, error: u.message, lastOk: null, inFlight: null }, []];
       }

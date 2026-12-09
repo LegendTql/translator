@@ -12,6 +12,7 @@ import { copyPayloads, renderMarkdown } from "./render";
 import { isSettingsOpen, openSettings, syncClipboardWatch } from "./settings-view";
 import { initial, statusText, update, type Effect, type Event, type State } from "./state";
 import { applyLayout, revealWithTheme } from "./theme";
+import { showToast } from "./toast";
 
 const NO_ENGINE = "Set up an engine in Settings (Ctrl+,) to start translating.";
 const STREAM_RENDER_MS = 100;
@@ -90,6 +91,12 @@ function run(fx: Effect): void {
       return;
     case "copy":
       void copyOutput(el.copy, false, fx.markdown);
+      return;
+    case "saveHistory":
+      api.saveHistory(fx.entry).then(
+        () => showToast("Saved to history"),
+        (err) => showToast(`Couldn't save to history: ${String(err)}`),
+      );
       return;
   }
 }
@@ -313,6 +320,13 @@ function onClipboardText(text: string): void {
 
 // ---- Actions ----
 
+/** Shows a history entry in the window as if it had just been translated; nothing is translated or saved. */
+export function restoreEntry(entry: api.HistoryEntry): void {
+  el.input.value = entry.source_text;
+  jump?.clear();
+  dispatch({ type: "restore", entry });
+}
+
 /** Ctrl+L: empties the input as an edit, so Ctrl+Z brings the text back. The input event it fires clears
  *  the state as a blank input does (and the quick jump highlight). */
 function clearInputText(): void {
@@ -368,7 +382,7 @@ function onKey(e: KeyboardEvent): void {
     e.preventDefault();
     f();
   };
-  if (k === "enter") act(() => dispatch({ type: "translateNow" }));
+  if (k === "enter") act(() => dispatch({ type: "translateNow", save: true }));
   else if (e.shiftKey && !e.altKey && isC) act(() => void copy(el.copy, false));
   else if (e.altKey && !e.shiftKey && isC) act(() => void copy(el.copyFormatted, true));
   else if (e.shiftKey || e.altKey) return;

@@ -198,6 +198,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline-offset
 
 /* The card */
 .card {
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -207,6 +208,24 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline-offset
   border-radius: var(--card-radius);
   box-shadow: var(--card-shadow);
 }
+
+/* A short message over the footer; above the settings scrim (.overlay, z-index 10). */
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 52px;
+  transform: translateX(-50%);
+  z-index: 11;
+  max-width: calc(100% - 32px);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--sheet-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  font-size: calc(13 * var(--px));
+  pointer-events: none;
+}
+.toast[hidden] { display: none; }
 
 /* Until main.ts has applied the saved theme (at most 1 s): no flash of the default colours and fonts.
    If the script never runs, the animation shows the card after 1.5 s anyway. */
