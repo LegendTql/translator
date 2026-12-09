@@ -571,5 +571,42 @@ describe("state", () => {
       expect(types(fx)).toContain("detect");
       expect(saves(fx)).toEqual([]);
     });
+
+    const savesOnDone = (s: State) => saves(finishReq(s)[1]);
+    // After Ctrl+Enter following a restore and a choice change, drive the pipeline to the new translate.
+    const translateAfter = (...between: Event[]) => {
+      const [s, fx] = ctrlEnterAfter(restoreEv(), ...between);
+      expect(saves(fx)).toEqual([]);
+      return run(s, { type: "detected", detection: det("en", ["en", "zh"]) }, resolved("zh-Hans", "Hello"));
+    };
+
+    it("ctrl_enter_after_restore_and_pick_engine_translates_with_the_new_engine", () => {
+      const [s, fx] = translateAfter({ type: "pickEngine", engine: "google" });
+      expect(fx).toContainEqual(expect.objectContaining({ type: "translate", engine: "google" }));
+      expect(savesOnDone(s)).toEqual([{ type: "saveHistory", entry: { ...entry, engine: "google" } }]);
+    });
+
+    it("ctrl_enter_after_restore_and_cycle_engine_translates_with_the_new_engine", () => {
+      const [s, fx] = translateAfter({ type: "cycleEngine" });
+      expect(fx).toContainEqual(expect.objectContaining({ type: "translate", engine: "google" }));
+      expect(savesOnDone(s)).toEqual([{ type: "saveHistory", entry: { ...entry, engine: "google" } }]);
+    });
+
+    it("ctrl_enter_after_restore_and_cycle_source_never_saves_the_old_result_for_the_new_source", () => {
+      const restored = run(base(), restoreOf("en", "zh-Hans"), { type: "detected", detection: det("en", ["en", "zh"]) })[0];
+      const [s, fx] = run(restored, { type: "cycleSource" }, { type: "translateNow", save: true });
+      expect(saves(fx)).toEqual([]);
+      const [s2, fx2] = update(s, resolved("zh-Hans", "Hello", ZH));
+      expect(fx2).toContainEqual(expect.objectContaining({ type: "translate", source: ZH }));
+      expect(savesOnDone(s2)).toEqual([{ type: "saveHistory", entry: { ...entry, source: "zh" } }]);
+    });
+
+    it("ctrl_enter_then_editing_before_detect_returns_saves_nothing", () => {
+      const [s0, fx0] = run(base(), input("hello"), { type: "translateNow", save: true });
+      expect(types(fx0)).toContain("detect");
+      const [s1, fx1] = run(s0, input("hello!"), { type: "detected", detection: det("en") }, resolved("zh-Hans", "hello!"));
+      expect(saves(fx1)).toEqual([]);
+      expect(saves(finishReq(s1)[1])).toEqual([]);
+    });
   });
 });

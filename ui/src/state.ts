@@ -129,7 +129,7 @@ export function update(s: State, e: Event): [State, Effect[]] {
     case "debounceFired":
       return startPipeline(s);
     case "translateNow": {
-      if (e.save && s.restored && s.lastOk && s.lastOk.text === s.text && !s.inFlight) {
+      if (e.save && s.restored && s.lastOk && s.lastOk.text === s.text && s.lastOk.engine === s.engine && !s.inFlight) {
         const { text, ...rest } = s.lastOk;
         return [s, [{ type: "cancelDebounce" }, { type: "saveHistory", entry: { source_text: text, output: s.output, ...rest } }]];
       }
@@ -152,10 +152,10 @@ export function update(s: State, e: Event): [State, Effect[]] {
       if (ranked.length === 0) return [s, []];
       const cur = s.source && s.source.kind === "lang" ? ranked.indexOf(s.source.lang) : -1;
       const next = ranked[(cur + 1) % ranked.length];
-      return afterSource({ ...s, source: { kind: "lang", lang: next }, sourceManual: true });
+      return afterSource({ ...s, source: { kind: "lang", lang: next }, sourceManual: true, restored: false });
     }
     case "pickTarget":
-      return translate({ ...s, target: e.target, targetManual: true });
+      return translate({ ...s, target: e.target, targetManual: true, restored: false });
     case "cycleEngine": {
       if (s.engines.length === 0) return [s, []];
       const next = s.engines[(s.engines.indexOf(s.engine) + 1) % s.engines.length];
@@ -218,7 +218,8 @@ export function update(s: State, e: Event): [State, Effect[]] {
 function pickEngine(s: State, engine: string): [State, Effect[]] {
   const fx: Effect[] = [{ type: "saveLastEngine", engine }];
   if (!isBlank(s.text)) fx.push({ type: "scheduleDebounce" });
-  return [{ ...s, engine }, fx];
+  // A new choice ends "restored": Ctrl+Enter must translate with it, not save the old result.
+  return [{ ...s, engine, restored: false }, fx];
 }
 
 function switchEngine(s: State, engine: string): [State, Effect[]] {
