@@ -14,7 +14,8 @@ export interface State {
   /** The user copied (Ctrl+C in the output, a Copy button) while the request was in flight: no auto-copy for it. */
   manualCopy: boolean;
   lastOk: { text: string; source: string; target: string; engine: string } | null;
-  inFlight: { text: string; source: string; target: string; engine: string } | null;
+  /** `fromClipboard` is the request's own flag, kept when the user edits the text while it streams. */
+  inFlight: { text: string; source: string; target: string; engine: string; fromClipboard: boolean } | null;
 }
 export type Event =
   | { type: "input"; text: string; replacedAll: boolean } | { type: "debounceFired" } | { type: "translateNow" }
@@ -44,7 +45,7 @@ export function initial(engines: string[], engine: string, autoCopy = false): St
 const isBlank = (t: string) => t.trim() === "";
 const sourceKey = (c: SourceChoice | null) => (c && c.kind === "lang" ? c.lang : "auto");
 
-type Request = NonNullable<State["inFlight"]>;
+type Request = NonNullable<State["lastOk"]>;
 const sameRequest = (a: Request | null, b: Request) =>
   a !== null && a.text === b.text && a.source === b.source && a.target === b.target && a.engine === b.engine;
 
@@ -54,9 +55,10 @@ function translate(s: State): [State, Effect[]] {
   const source = s.source ?? { kind: "auto" as const };
   const req = { text: s.text, source: sourceKey(source), target: s.target, engine: s.engine };
   if (sameRequest(s.lastOk, req) || sameRequest(s.inFlight, req)) return [s, []];
+  const flight = { ...req, fromClipboard: s.fromClipboard };
   const seq = s.seq + 1;
   return [
-    { ...s, seq, busy: true, output: "", truncated: false, notices: [], error: null, manualCopy: false, lastOk: null, inFlight: req },
+    { ...s, seq, busy: true, output: "", truncated: false, notices: [], error: null, manualCopy: false, lastOk: null, inFlight: flight },
     [{ type: "translate", seq, text: s.text, source, target: s.target, engine: s.engine }],
   ];
 }
@@ -158,8 +160,9 @@ export function update(s: State, e: Event): [State, Effect[]] {
         case "truncated": return [{ ...s, truncated: true }, []];
         case "notice": return [{ ...s, notices: [...s.notices, u.text] }, []];
         case "done": {
-          const n = { ...s, busy: false, lastOk: s.inFlight, inFlight: null };
-          return [n, s.autoCopy && !s.fromClipboard && !s.manualCopy && s.output !== "" ? [{ type: "copy", markdown: s.output }] : []];
+          const { fromClipboard, ...req } = s.inFlight ?? { fromClipboard: false };
+          const n = { ...s, busy: false, lastOk: s.inFlight ? (req as Request) : null, inFlight: null };
+          return [n, s.autoCopy && !fromClipboard && !s.manualCopy && s.output !== "" ? [{ type: "copy", markdown: s.output }] : []];
         }
         case "error": return [{ ...s, busy: false, error: u.message, lastOk: null, inFlight: null }, []];
       }

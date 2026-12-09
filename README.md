@@ -117,13 +117,15 @@ it is on, text you copy in another app is put in the input and translated at onc
 bringing the window to the front. It is off by default and the setting is saved.
 
 - Only text is used. Text with no letters (such as `12345`), text over the engine's length
-  limit, images, and copies a
-  password manager marks as private (the Windows do-not-monitor and clipboard-history
-  formats) are ignored. Copies made while this window is focused are ignored.
+  limit, images, and copies a password manager marks as private (the Windows do-not-monitor
+  and clipboard-history formats) are ignored. Copies made while this window is focused are
+  ignored.
 - The translation is never copied back automatically, so pasting still gives what you
   copied. The text this app copies itself (Copy buttons, auto-copy) is not translated again.
 - The shortcut can be changed or cleared in Settings › Clipboard. If another app already
   uses it, Settings shows the error and the shortcut stays unregistered.
+- Ctrl+Alt+T is registered system-wide, so on keyboard layouts where AltGr+T types a character
+  it is unavailable in every app while registered; change or clear it in Settings › Clipboard.
 - Copied text is never written to the log.
 
 ## Where settings and keys live
@@ -195,7 +197,7 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 16. Ctrl+Alt+T from any app toggles it and shows a "Clipboard translation: on/off"
     notification; the footer marker follows, also while Settings is open.
 17. Copying `12345` or an image does nothing.
-18. A password copied from a password manager is ignored.
+18. A password copied from a password manager that marks copies private (e.g. KeePass) is ignored.
 19. With Settings › Behavior › Copy result automatically on, a translation you typed is
     copied and does not trigger a second translation.
 20. If another app already uses the shortcut (or enter an invalid one such as `Ctrl+`),

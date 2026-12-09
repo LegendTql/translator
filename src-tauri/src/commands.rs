@@ -245,11 +245,22 @@ fn save_with_shortcut(keys: &dyn Hotkeys, state: &AppState, settings: Settings) 
         return apply_settings(state, settings);
     }
     settings.validate().map_err(|e| e.to_string())?;
-    let new_key = clipboard::parse_shortcut(&new)?;
+    let unchanged = new == old;
+    let new_key = match clipboard::parse_shortcut(&new) {
+        Ok(k) => k,
+        // An unchanged shortcut that still fails is not a reason to refuse every other setting.
+        Err(e) if unchanged => return keep_error_and_apply(state, settings, e),
+        Err(e) => return Err(e),
+    };
     // Only a registered old shortcut is moved, and put back on failure. A hand-edited file may
     // hold one that never parsed, and startup may have failed to register it.
     let old_key = clipboard::parse_shortcut(&old).ok().flatten().filter(|&k| keys.is_registered(k));
-    clipboard::swap_shortcut(keys, old_key, new_key, &new)?;
+    if let Err(e) = clipboard::swap_shortcut(keys, old_key, new_key, &new) {
+        if unchanged {
+            return keep_error_and_apply(state, settings, e);
+        }
+        return Err(e);
+    }
     if let Err(e) = apply_settings(state, settings) {
         if let Err(back) = clipboard::swap_shortcut(keys, new_key, old_key, &old) {
             eprintln!("failed to restore the clipboard shortcut: {back}");
@@ -257,6 +268,13 @@ fn save_with_shortcut(keys: &dyn Hotkeys, state: &AppState, settings: Settings) 
         return Err(e);
     }
     *state.shortcut_error.lock().unwrap() = None;
+    Ok(())
+}
+
+/// Saves while the unchanged shortcut is still not registered; Settings keeps showing why.
+fn keep_error_and_apply(state: &AppState, settings: Settings, error: String) -> Result<(), String> {
+    apply_settings(state, settings)?;
+    *state.shortcut_error.lock().unwrap() = Some(error);
     Ok(())
 }
 
@@ -601,17 +619,31 @@ mod tests {
         let (dir, state) = temp_state("retry");
         let msg = "Can't use Ctrl+Alt+T: another app may already use it";
         *state.shortcut_error.lock().unwrap() = Some(msg.into());
-        // Still taken: the same shortcut is refused again and nothing is saved.
+        // Still taken: the save goes through, the error is kept and the shortcut stays unregistered.
         let taken = FakeKeys::default().taking("Ctrl+Alt+T");
-        assert_eq!(save_with_shortcut(&taken, &state, Settings::default()).unwrap_err(), msg);
+        save_with_shortcut(&taken, &state, Settings::default()).unwrap();
         assert_eq!(state.shortcut_error.lock().unwrap().as_deref(), Some(msg));
-        assert!(!dir.join("settings.json").exists());
+        assert!(taken.registered.borrow().is_empty());
+        assert!(dir.join("settings.json").exists());
         // The other app let it go: the same shortcut registers, the save goes through.
         let free = FakeKeys::default();
         save_with_shortcut(&free, &state, Settings::default()).unwrap();
         assert!(free.has("Ctrl+Alt+T"));
         assert_eq!(*state.shortcut_error.lock().unwrap(), None);
         assert!(dir.join("settings.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unchanged_shortcut_that_does_not_parse_does_not_block_other_settings() {
+        let (dir, state) = temp_state("unparsable");
+        state.settings.lock().unwrap().clipboard_shortcut = "Ctrl+Nope".into();
+        *state.shortcut_error.lock().unwrap() = Some("old".into());
+        let keys = FakeKeys::default();
+        let s = Settings { debounce_ms: 700, ..with_shortcut("Ctrl+Nope") };
+        save_with_shortcut(&keys, &state, s).unwrap();
+        assert_eq!(state.shortcut_error.lock().unwrap().as_deref(), Some("\"Ctrl+Nope\" isn't a valid shortcut"));
+        assert_eq!(translator_core::load_settings(&dir.join("settings.json")).debounce_ms, 700);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -491,7 +491,6 @@ async function start(): Promise<void> {
   revealWithTheme(saved).catch((err) => console.error("applying the theme failed:", err));
   wire();
   await api.onTranslation((seq, u) => dispatch({ type: "translation", seq, update: u }));
-  await api.onClipboardText(onClipboardText);
   await api.onClipboardWatch(({ on }) => {
     setClipMarker(on);
     syncClipboardWatch(on);
@@ -508,6 +507,8 @@ async function start(): Promise<void> {
     dispatch({ type: "input", text: el.input.value, replacedAll: true });
     dispatch({ type: "translateNow" });
   }
+  // Last: a clip delivered earlier would be re-dispatched above as typed text, and then auto-copied.
+  await api.onClipboardText(onClipboardText);
   render();
   el.input.focus();
 }

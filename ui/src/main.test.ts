@@ -30,6 +30,8 @@ const settingsDto = {
   keys_set: { claude: true },
 };
 
+const clipHandler = vi.hoisted(() => ({ current: (_text: string) => {} }));
+
 vi.mock("./api", () => ({
   onTranslation: vi.fn(async () => () => {}),
   getSettings: vi.fn(async () => settingsDto),
@@ -52,7 +54,10 @@ vi.mock("./api", () => ({
   copyFormatted: vi.fn(async () => undefined),
   listFonts: vi.fn(async () => ["Arial"]),
   setClipboardWatch: vi.fn(async () => undefined),
-  onClipboardText: vi.fn(async () => () => {}),
+  onClipboardText: vi.fn(async (cb: (text: string) => void) => {
+    clipHandler.current = cb;
+    return () => {};
+  }),
   onClipboardWatch: vi.fn(async () => () => {}),
 }));
 
@@ -159,7 +164,8 @@ beforeAll(async () => {
   await import("./main");
   startupSettingsReads = vi.mocked(api.getSettings).mock.calls.length;
   emitUpdate = vi.mocked(api.onTranslation).mock.calls[0][0];
-  emitClip = vi.mocked(api.onClipboardText).mock.calls[0][0];
+  // Subscribed only once startup has finished.
+  emitClip = (text) => clipHandler.current(text);
   emitWatch = vi.mocked(api.onClipboardWatch).mock.calls[0][0];
 });
 
@@ -170,8 +176,11 @@ describe("main", () => {
     input.value = "Hello world";
     input.dispatchEvent(new Event("input"));
     expect(document.documentElement.hasAttribute("data-loading")).toBe(true);
+    // A clip arriving now would fill the input and be re-dispatched as typed text (then auto-copied).
+    expect(api.onClipboardText).not.toHaveBeenCalled();
     releaseSettings();
     await flush();
+    expect(api.onClipboardText).toHaveBeenCalledTimes(1);
     // The saved theme is applied before the card is shown.
     expect(document.documentElement.hasAttribute("data-loading")).toBe(false);
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
@@ -799,13 +808,34 @@ describe("main", () => {
       expect(btn.title).toBe("Translate copied text: on (Ctrl+Shift+Y)");
       expect(document.querySelector(".overlay")).toBeNull();
     });
-    it("ignores blank clipboard text and clears the quick-jump highlight when it fills the input", async () => {
+    it("ignores blank clipboard text", async () => {
       const spy = focused(false);
       input().value = "keep";
       emitClip("   \n");
       await flush();
       expect(input().value).toBe("keep");
-      expect(document.querySelector("mark, .jump-hl")).toBeNull();
+      spy.mockRestore();
+    });
+
+    it("an accepted clip clears the quick-jump highlight", async () => {
+      await typeAndTranslate("One here. Two here.");
+      const seq = vi.mocked(api.translate).mock.lastCall![0];
+      emitUpdate(seq, { kind: "chunk", text: "Eins hier. Zwei hier." });
+      emitUpdate(seq, { kind: "done" });
+      await flush();
+      // Input to output jump, after the debounce.
+      input().focus();
+      input().setSelectionRange(1, 1);
+      input().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 150));
+      const output = byId("output");
+      expect(output.querySelector("span.jump")).not.toBeNull();
+      const spy = focused(false);
+      emitClip("Fresh clip text");
+      await flush();
+      expect(input().value).toBe("Fresh clip text");
+      expect(output.querySelector("span.jump")).toBeNull();
+      expect(byId("input-mirror").querySelector("mark.jump")).toBeNull();
       spy.mockRestore();
     });
 

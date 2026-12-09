@@ -440,6 +440,16 @@ describe("state", () => {
       expect(update(s, done(s))[1]).toEqual([{ type: "copy", markdown: "hola" }]);
     });
 
+    it("a typed edit while the clipboard translation streams does not make it auto-copied", () => {
+      let s = run({ ...base(), autoCopy: true }, clip("hello"), { type: "detected", detection: det("en", ["en"]) }, resolved("zh-Hans"))[0];
+      s = run(s, chunk(s, "ho"))[0];
+      // Typing before the debounce fires: the same request is still in flight.
+      s = run(s, input("hello!"))[0];
+      expect(s.fromClipboard).toBe(false);
+      s = run(s, chunk(s, "la"))[0];
+      expect(update(s, done(s))[1]).toEqual([]);
+    });
+
     it("clearInput also clears the flag", () => {
       const s = run(base(), clip("hello"), { type: "clearInput" })[0];
       expect(s.fromClipboard).toBe(false);

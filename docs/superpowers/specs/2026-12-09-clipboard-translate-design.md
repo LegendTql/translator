@@ -14,7 +14,7 @@ The user often copies text in another app and wants to **read** the translation 
 - Anything the app wrote itself: auto-copy, Copy, Copy formatted. Compared by text, with line endings normalised. This is what breaks the loop.
 - Copies made while the translator window has focus.
 - Clipboard contents without text (images, files).
-- Copies marked "do not monitor". If any of the registered formats `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore` or `CanIncludeInClipboardHistory` is present, the copy is skipped. These are what password managers set.
+- Copies marked "do not monitor". The copy is skipped if `ExcludeClipboardContentFromMonitorProcessing` or `Clipboard Viewer Ignore` is present, or if `CanIncludeInClipboardHistory` is present with a DWORD value of 0. These are what password managers set.
 - Blank text; text with **no letters at all**, such as numbers, dates, phone numbers, amounts or symbols (the user asked for "ignore pure numbers", and this is the broader reading of it); text longer than `MAX_INPUT_CHARS` (20,000); text identical to the current input.
 
 ## Approaches
@@ -27,6 +27,6 @@ Read rather than paste (no auto-copy for these translations, no window raise); a
 
 ## Builder's calls
 - The "no letters" rule covers "pure numbers".
-- The presence of any of the three formats skips the copy (the value of `CanIncludeInClipboardHistory` isn't read).
+- The first two formats skip the copy on presence; `CanIncludeInClipboardHistory` only when its DWORD value is 0.
 - Footer marker text and styling.
 - The shortcut field is free text, parsed by the global-shortcut plugin, with at most 50 characters.

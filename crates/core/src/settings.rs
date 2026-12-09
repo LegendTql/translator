@@ -182,6 +182,9 @@ fn default_font_size() -> u32 {
 /// Longest font family name accepted, in characters.
 pub const FONT_NAME_MAX: usize = 100;
 
+/// Longest clipboard shortcut accepted, in characters.
+pub const SHORTCUT_MAX: usize = 50;
+
 /// A font family name the UI can safely put in a CSS value: at most [`FONT_NAME_MAX`]
 /// characters, no control characters and none of `; { } <`. Empty means the bundled default.
 pub fn is_valid_font_name(name: &str) -> bool {
@@ -267,7 +270,7 @@ impl Settings {
         if ![&self.ui_font, &self.code_font].iter().all(|f| is_valid_font_name(f)) {
             return Err(SettingsError::InvalidFontName);
         }
-        if self.clipboard_shortcut.chars().count() > 50 || self.clipboard_shortcut.chars().any(char::is_control) {
+        if self.clipboard_shortcut.chars().count() > SHORTCUT_MAX || self.clipboard_shortcut.chars().any(char::is_control) {
             return Err(SettingsError::InvalidShortcut);
         }
         for p in &self.openai_profiles {
