@@ -234,13 +234,14 @@ pub fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Setti
     save_with_shortcut(app.global_shortcut(), &state, settings)
 }
 
-/// `apply_settings`, moving the clipboard shortcut first when it changed. The new shortcut is
-/// registered before saving: one another app holds refuses the save and the old one is put back.
-/// If the save then fails, the old shortcut is put back too.
+/// `apply_settings`, moving the clipboard shortcut first when it changed, or registering it again
+/// when it is not registered (`shortcut_error`). The new shortcut is registered before saving: one
+/// another app holds refuses the save and the old one is put back. If the save then fails, the old
+/// shortcut is put back too.
 fn save_with_shortcut(keys: &dyn Hotkeys, state: &AppState, settings: Settings) -> Result<(), String> {
     let old = state.settings.lock().unwrap().clipboard_shortcut.clone();
     let new = settings.clipboard_shortcut.clone();
-    if new == old {
+    if new == old && state.shortcut_error.lock().unwrap().is_none() {
         return apply_settings(state, settings);
     }
     settings.validate().map_err(|e| e.to_string())?;
@@ -580,7 +581,7 @@ mod tests {
     }
 
     #[test]
-    fn a_changed_shortcut_moves_before_the_save() {
+    fn a_changed_shortcut_is_moved_saved_and_clears_the_error() {
         let (dir, state) = temp_state("swap");
         *state.shortcut_error.lock().unwrap() = Some("old error".into());
         let keys = FakeKeys::holding(&["Ctrl+Alt+C"]);
@@ -592,6 +593,25 @@ mod tests {
         let untouched = FakeKeys::default();
         save_with_shortcut(&untouched, &state, with_shortcut("Ctrl+Shift+T")).unwrap();
         assert!(untouched.registered.borrow().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saving_retries_a_shortcut_that_failed_at_startup() {
+        let (dir, state) = temp_state("retry");
+        let msg = "Can't use Ctrl+Alt+C: another app may already use it";
+        *state.shortcut_error.lock().unwrap() = Some(msg.into());
+        // Still taken: the same shortcut is refused again and nothing is saved.
+        let taken = FakeKeys::default().taking("Ctrl+Alt+C");
+        assert_eq!(save_with_shortcut(&taken, &state, Settings::default()).unwrap_err(), msg);
+        assert_eq!(state.shortcut_error.lock().unwrap().as_deref(), Some(msg));
+        assert!(!dir.join("settings.json").exists());
+        // The other app let it go: the same shortcut registers, the save goes through.
+        let free = FakeKeys::default();
+        save_with_shortcut(&free, &state, Settings::default()).unwrap();
+        assert!(free.has("Ctrl+Alt+C"));
+        assert_eq!(*state.shortcut_error.lock().unwrap(), None);
+        assert!(dir.join("settings.json").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

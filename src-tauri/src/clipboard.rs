@@ -107,12 +107,16 @@ pub(crate) fn emit_watch<R: Runtime>(app: &AppHandle<R>, on: bool) {
 pub fn toggle_from_shortcut<R: Runtime>(app: &AppHandle<R>) {
     let Some(state) = app.try_state::<AppState>() else { return };
     let on = !state.watch.load(Ordering::SeqCst);
-    if let Err(e) = set_watch(&state, on) {
-        eprintln!("failed to save the clipboard setting: {e}");
-        return;
-    }
-    emit_watch(app, on);
-    let body = if on { "Clipboard translation: on" } else { "Clipboard translation: off" };
+    let body = match set_watch(&state, on) {
+        Ok(()) => {
+            emit_watch(app, on);
+            if on { "Clipboard translation: on" } else { "Clipboard translation: off" }
+        }
+        Err(e) => {
+            eprintln!("failed to save the clipboard setting: {e}");
+            "Couldn't change clipboard translation: settings could not be saved"
+        }
+    };
     if let Err(e) = app.notification().builder().title("Translator").body(body).show() {
         eprintln!("failed to show the notification: {e}");
     }
@@ -137,8 +141,8 @@ pub fn spawn_watcher(app: AppHandle, watch: Arc<AtomicBool>) {
     let _ = (app, watch);
 }
 
-/// Listens for clipboard changes and emits `"clipboard-text"` for each copy worth translating
-/// while `watch` is on. Does nothing off Windows.
+/// Listens for clipboard changes on its own thread and emits `"clipboard-text"` for each copy
+/// worth translating while `watch` is on.
 #[cfg(windows)]
 pub fn spawn_watcher(app: AppHandle, watch: Arc<AtomicBool>) {
     let spawned = std::thread::Builder::new()
@@ -149,13 +153,21 @@ pub fn spawn_watcher(app: AppHandle, watch: Arc<AtomicBool>) {
     }
 }
 
-/// Clipboard formats an app adds to say a copy is private (password managers) or not for history.
+/// Clipboard formats whose presence says a copy is private (password managers): skip it.
 #[cfg(windows)]
-const DO_NOT_MONITOR: [&str; 3] = [
-    "ExcludeClipboardContentFromMonitorProcessing",
-    "Clipboard Viewer Ignore",
-    "CanIncludeInClipboardHistory",
-];
+const DO_NOT_MONITOR: [&str; 2] = ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"];
+
+/// A DWORD format: 0 keeps the copy out of clipboard history (and out of translation); any other
+/// value allows it.
+#[cfg(windows)]
+const HISTORY_FORMAT: &str = "CanIncludeInClipboardHistory";
+
+/// `CanIncludeInClipboardHistory`'s data says "exclude": a DWORD equal to 0. Missing, unreadable or
+/// short data excludes nothing.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn excluded_from_history(value: Option<&[u8]>) -> bool {
+    value.and_then(|b| b.get(..4)).is_some_and(|dword| dword == [0, 0, 0, 0])
+}
 
 #[cfg(windows)]
 #[derive(Clone, Serialize)]
@@ -179,6 +191,7 @@ fn watch_clipboard(app: AppHandle, watch: Arc<AtomicBool>) {
         .filter_map(raw::register_format)
         .map(|f| f.get())
         .collect();
+    let history_format = raw::register_format(HISTORY_FORMAT).map(|f| f.get());
     loop {
         match monitor.recv() {
             Ok(true) => {}
@@ -200,6 +213,13 @@ fn watch_clipboard(app: AppHandle, watch: Arc<AtomicBool>) {
                 || !raw::is_format_avail(formats::CF_UNICODETEXT)
             {
                 continue;
+            }
+            if let Some(f) = history_format.filter(|&f| raw::is_format_avail(f)) {
+                let mut data = Vec::new();
+                let read = raw::get_vec(f, &mut data).is_ok();
+                if excluded_from_history(read.then_some(data.as_slice())) {
+                    continue;
+                }
             }
             match clipboard_win::get::<String, _>(formats::Unicode) {
                 Ok(text) => text,
@@ -238,6 +258,17 @@ pub(crate) mod tests {
         assert!(matches!(parse_shortcut("  "), Ok(None)));
         assert!(matches!(parse_shortcut(""), Ok(None)));
         assert_eq!(parse_shortcut("Ctrl+Nope").unwrap_err(), "\"Ctrl+Nope\" isn't a valid shortcut");
+    }
+
+    #[test]
+    fn only_a_zero_dword_excludes_from_history() {
+        assert!(excluded_from_history(Some(&[0, 0, 0, 0])));
+        assert!(!excluded_from_history(Some(&[1, 0, 0, 0])));
+        assert!(!excluded_from_history(None));
+        assert!(!excluded_from_history(Some(&[0, 0])));
+        assert!(!excluded_from_history(Some(&[])));
+        // GlobalSize may round the block up: only the first DWORD counts.
+        assert!(excluded_from_history(Some(&[0, 0, 0, 0, 7, 7, 7, 7])));
     }
 
     #[test]
