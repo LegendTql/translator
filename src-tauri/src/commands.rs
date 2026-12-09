@@ -642,7 +642,7 @@ mod tests {
     fn history_save_writes_file_and_list_returns_it() {
         let (dir, state) = temp_state("history-save");
         let saved = save_history_entry(&state, new_entry("hello")).unwrap();
-        assert_eq!(state.history.lock().unwrap().entries(), [saved.clone()]);
+        assert_eq!(state.history.lock().unwrap().entries(), std::slice::from_ref(&saved));
         let on_disk = History::load(&dir.join("history.json"));
         assert_eq!(on_disk.entries(), [saved]);
         assert!(save_history_entry(&state, new_entry("  ")).is_err());
