@@ -111,7 +111,7 @@ run's `translator-windows-installer` artifact.
 
 ## Translating copied text
 
-Turn it on with the footer's **Clipboard** button, with Ctrl+Alt+T from any app (a
+Turn it on with the footer's **Clipboard** button (it reads "Clipboard off" or "● Clipboard on"), with Ctrl+Alt+T from any app (a
 notification confirms On or Off), or in Settings › Clipboard › Translate copied text. While
 it is on, text you copy in another app is put in the input and translated at once, without
 bringing the window to the front. It is off by default and the setting is saved.
@@ -127,6 +127,11 @@ bringing the window to the front. It is off by default and the setting is saved.
 - Ctrl+Alt+T is registered system-wide, so on keyboard layouts where AltGr+T types a character
   it is unavailable in every app while registered; change or clear it in Settings › Clipboard.
 - Copied text is never written to the log.
+
+## Help
+
+The header's **?** button or F1 opens a page listing the keyboard shortcuts, including the
+clipboard shortcut. Esc closes it.
 
 ## History
 
@@ -203,7 +208,7 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
     matching output sentence is highlighted and scrolled into view. Esc clears both. In
     the Markdown view there is no jump. Ctrl+Alt+C after a jump pastes without the
     highlight; so does selecting output text and pressing Ctrl+C.
-15. Clipboard translation: turn on the footer's Clipboard button (it looks pressed). Copy
+15. Clipboard translation: turn on the footer's Clipboard button (it reads ● Clipboard on). Copy
     English text in Notepad: the app translates it without coming to the front, and
     pasting still gives the English.
 16. Ctrl+Alt+T from any app toggles it and shows a "Clipboard translation: on/off"

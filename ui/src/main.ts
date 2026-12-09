@@ -9,6 +9,7 @@ import * as api from "./api";
 import { acceptClip } from "./clipboard";
 import { attachJump, type Jump } from "./jump";
 import { copyPayloads, renderMarkdown } from "./render";
+import { isHelpOpen, openHelp } from "./help-view";
 import { isHistoryOpen, openHistory } from "./history-view";
 import { isSettingsOpen, openSettings, syncClipboardWatch } from "./settings-view";
 import { initial, statusText, update, type Effect, type Event, type State } from "./state";
@@ -26,6 +27,7 @@ const el = {
   target: $<HTMLSelectElement>("target"),
   engine: $<HTMLSelectElement>("engine"),
   history: $<HTMLButtonElement>("history"),
+  help: $<HTMLButtonElement>("help"),
   settings: $<HTMLButtonElement>("settings"),
   minimize: $<HTMLButtonElement>("minimize"),
   close: $<HTMLButtonElement>("close"),
@@ -121,12 +123,11 @@ function badgeText(): string {
   return `${from ? short(from) : "?"} → ${target}${manual ? " · manual" : ""}`;
 }
 
-/** The muted line next to the badge: how the source was found and the Ctrl+D hint. Hidden when narrow. */
+/** The muted line next to the badge: how the source was found. Hidden when narrow. */
 function hintText(status: string): string {
   if (status === "") return "";
   const parts: string[] = [];
   if (!state.sourceManual) parts.push(state.detection?.top ? "auto-detected" : "not recognized");
-  if ((state.detection?.ranked.length ?? 0) >= 2) parts.push("Ctrl+D to switch");
   return parts.join(" · ");
 }
 
@@ -300,6 +301,7 @@ function setClipMarker(on: boolean, shortcut = clipShortcut): void {
   clipOn = on;
   clipShortcut = shortcut;
   el.clipWatch.setAttribute("aria-pressed", String(on));
+  el.clipWatch.textContent = on ? "● Clipboard on" : "Clipboard off";
   el.clipWatch.title = `Translate copied text: ${on ? "on" : "off"}${shortcut ? ` (${shortcut})` : ""}`;
 }
 
@@ -385,10 +387,23 @@ const history = () => {
     .finally(() => el.input.focus());
 };
 
-/** Only one page (Settings, History) is open at a time; the main window's shortcuts rest while it is. */
-const pageOpen = (): boolean => isSettingsOpen() || isHistoryOpen();
+const help = () => {
+  if (pageOpen()) return Promise.resolve();
+  return openHelp({ clipboardShortcut: clipShortcut })
+    .catch((err) => console.error("help failed:", err))
+    .finally(() => el.input.focus());
+};
+
+/** Only one page (Settings, History, Help) is open at a time; the main window's shortcuts rest while it is. */
+const pageOpen = (): boolean => isSettingsOpen() || isHistoryOpen() || isHelpOpen();
 
 function onKey(e: KeyboardEvent): void {
+  // F1 has no Ctrl, so it is handled before the Ctrl-only shortcuts.
+  if (e.key === "F1" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && !e.isComposing) {
+    e.preventDefault();
+    if (!pageOpen()) void help();
+    return;
+  }
   if (!e.ctrlKey || e.isComposing || pageOpen()) return;
   const k = e.key.toLowerCase();
   const isC = k === "c" || e.code === "KeyC";
@@ -464,6 +479,7 @@ function wire(): void {
   el.target.addEventListener("change", () => dispatch({ type: "pickTarget", target: el.target.value }));
   el.engine.addEventListener("change", () => dispatch({ type: "pickEngine", engine: el.engine.value }));
   el.history.addEventListener("click", () => void history());
+  el.help.addEventListener("click", () => void help());
   el.settings.addEventListener("click", () => void settings());
   el.viewRendered.addEventListener("click", () => state.view !== "rendered" && dispatch({ type: "toggleView" }));
   el.viewMarkdown.addEventListener("click", () => state.view !== "markdown" && dispatch({ type: "toggleView" }));
@@ -524,6 +540,7 @@ async function start(): Promise<void> {
   await api.onClipboardWatch(({ on }) => {
     setClipMarker(on);
     syncClipboardWatch(on);
+    showToast(`Clipboard translation: ${on ? "on" : "off"}`);
   });
   const [settingsDto, languages, engines] = await Promise.all([saved, api.listLanguages(), api.listEngines()]);
   langs = languages;

@@ -283,13 +283,12 @@ html[data-maximized] .resize { display: none; }
   color: var(--badge-fg);
   white-space: nowrap;
 }
-.hint, .busy, .label, .shortcuts {
+.hint, .busy, .label {
   font-size: calc(12 * var(--px));
   color: var(--muted);
   white-space: nowrap;
 }
 .hint, .busy { flex: none; }
-.shortcuts { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bar .spacer { min-width: 0; }
 .bar .label, .bar .icon { flex: none; }
 /* Window buttons: minimise and close at the far right */
@@ -457,9 +456,9 @@ html[data-layout="side"] .foot .to-stacked { display: block; }
   background: var(--foot-bg);
 }
 .foot > button { flex: none; }
-/* The clipboard marker: pressed means copied text is being translated. */
+/* The clipboard button: filled means copied text is being translated. */
 #clip-watch { color: var(--muted); }
-#clip-watch[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+#clip-watch[aria-pressed="true"] { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
 
 /* Segmented control */
 .toggle {
@@ -683,3 +682,21 @@ html[data-layout="side"] .foot .to-stacked { display: block; }
 }
 .history-list .src { color: var(--muted); }
 .history-panel .error { margin-top: 10px; font-size: calc(12 * var(--px)); }
+
+/* Help: the same overlay and sheet, with a key table per group. */
+.help-panel {
+  width: min(560px, 100%);
+  height: 100%;
+  padding: 18px 20px 16px;
+  overflow-y: auto;
+  background: var(--sheet-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  box-shadow: var(--sheet-shadow);
+  font-size: calc(13 * var(--px));
+}
+.help-panel h2 { margin: 0 0 10px; font-size: calc(15 * var(--px)); font-weight: 600; text-align: center; }
+.help-panel h3 { margin: 14px 0 4px; font-size: calc(11 * var(--px)); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.help-panel table { width: 100%; border-collapse: collapse; }
+.help-panel td { padding: 4px 0; vertical-align: top; }
+.help-panel td.keys { width: 38%; padding-right: 12px; font-weight: 600; white-space: nowrap; }

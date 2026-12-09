@@ -3,7 +3,7 @@
 /// <reference types="vite/client" />
 import html from "../index.html?raw";
 import css from "./styles.css?raw";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const settingsDto = {
   version: 1,
@@ -259,8 +259,8 @@ describe("main", () => {
     expect(markdown.getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("the input placeholder mentions Ctrl+Enter", () => {
-    expect(byId<HTMLTextAreaElement>("input").placeholder).toContain("Ctrl+Enter");
+  it("the input placeholder mentions Ctrl+Enter saving", () => {
+    expect(byId<HTMLTextAreaElement>("input").placeholder).toBe("Type or paste text (Ctrl+Enter translates and saves)");
   });
 
   it("the translating cue is outside the hint and not hidden at narrow widths", async () => {
@@ -400,15 +400,15 @@ describe("main", () => {
       expect(splitter().getAttribute("aria-valuenow")).toBe("35");
     });
   });
-  it("hints name Ctrl+L clear and Ctrl+D switch", () => {
-    expect(document.querySelector(".shortcuts")!.textContent).toBe("Ctrl+Enter translate · Ctrl+L clear · Ctrl+D switch direction · Ctrl+, settings");
+  it("the footer has no shortcut line", () => {
+    expect(document.querySelector(".shortcuts")).toBeNull();
   });
 
-  it("the badge hint says Ctrl+D to switch", async () => {
+  it("the badge hint no longer mentions Ctrl+D", async () => {
     vi.mocked(api.detect).mockResolvedValueOnce({ top: "en", ranked: ["en", "zh"] });
     await typeAndTranslate("Hello again");
-    expect(byId("status-hint").textContent).toContain("Ctrl+D to switch");
-    expect(byId("status-hint").textContent).not.toContain("Ctrl+L");
+    expect(byId("status-hint").textContent).toContain("auto-detected");
+    expect(byId("status-hint").textContent).not.toContain("Ctrl+D");
   });
 
   it("ctrl_l_clears_the_input_and_focuses_it", async () => {
@@ -779,12 +779,15 @@ describe("main", () => {
 
     it("clicking the marker asks for the negated value", async () => {
       const btn = byId<HTMLButtonElement>("clip-watch");
-      expect(btn.textContent).toContain("Clipboard");
+      expect(btn.textContent).toBe("Clipboard off");
       expect(btn.getAttribute("aria-pressed")).toBe("false");
       btn.click();
       expect(api.setClipboardWatch).toHaveBeenLastCalledWith(true);
       emitWatch({ on: true });
       expect(btn.getAttribute("aria-pressed")).toBe("true");
+      expect(btn.textContent).toBe("● Clipboard on");
+      expect(byId("toast").textContent).toBe("Clipboard translation: on");
+      expect(byId("toast").hidden).toBe(false);
       expect(btn.title).toBe("Translate copied text: on (Ctrl+Alt+T)");
       btn.click();
       expect(api.setClipboardWatch).toHaveBeenLastCalledWith(false);
@@ -927,5 +930,64 @@ describe("history page", () => {
     esc();
     await flush();
     expect(document.querySelectorAll(".overlay")).toHaveLength(0);
+  });
+});
+
+describe("help page", () => {
+  const esc = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  const f1 = (init: KeyboardEventInit = {}) =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1", bubbles: true, cancelable: true, ...init }));
+
+  afterEach(async () => {
+    esc();
+    await flush();
+  });
+
+  it("F1 opens Help, and Esc closes it and focuses the input", async () => {
+    const ev = new KeyboardEvent("keydown", { key: "F1", bubbles: true, cancelable: true });
+    window.dispatchEvent(ev);
+    await flush();
+    expect(ev.defaultPrevented).toBe(true);
+    expect(document.querySelector(".help-panel")).not.toBeNull();
+    esc();
+    await flush();
+    expect(document.querySelector(".help-panel")).toBeNull();
+    expect(document.activeElement).toBe(byId("input"));
+  });
+
+  it("F1 with a modifier does nothing", async () => {
+    f1({ ctrlKey: true });
+    f1({ shiftKey: true });
+    await flush();
+    expect(document.querySelector(".help-panel")).toBeNull();
+  });
+
+  it("the header Help button opens it, shows the clipboard shortcut, and is between History and Settings", async () => {
+    expect(byId("history").nextElementSibling).toBe(byId("help"));
+    expect(byId("help").nextElementSibling).toBe(byId("settings"));
+    byId("help").click();
+    await flush();
+    expect(document.querySelector(".help-panel")).not.toBeNull();
+    const shortcut = /\((.+)\)$/.exec(byId("clip-watch").title)![1];
+    expect([...document.querySelectorAll(".help-panel tr")].pop()!.children[0].textContent).toBe(shortcut);
+  });
+
+  it("F1 and the Help button do nothing while another page is open, and vice versa", async () => {
+    byId("history").click();
+    await flush();
+    f1();
+    byId("help").click();
+    await flush();
+    expect(document.querySelectorAll(".overlay")).toHaveLength(1);
+    expect(document.querySelector(".help-panel")).toBeNull();
+    esc();
+    await flush();
+    byId("help").click();
+    await flush();
+    byId("settings").click();
+    key("h");
+    await flush();
+    expect(document.querySelectorAll(".overlay")).toHaveLength(1);
+    expect(document.querySelector(".help-panel")).not.toBeNull();
   });
 });

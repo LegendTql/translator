@@ -29,6 +29,13 @@
             <path d="M12 7v5l3 2" />
           </svg>
         </button>
+        <button id="help" class="icon" title="Help (F1)" aria-label="Help">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7" />
+            <path d="M12 17h.01" />
+          </svg>
+        </button>
         <button id="settings" class="icon" title="Settings (Ctrl+,)" aria-label="Settings">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
@@ -55,7 +62,7 @@
             autofocus
             spellcheck="false"
             aria-label="Text to translate"
-            placeholder="Type or paste text (Ctrl+Enter translates now)"
+            placeholder="Type or paste text (Ctrl+Enter translates and saves)"
           ></textarea>
         </div>
         <div
@@ -79,9 +86,8 @@
         </section>
       </main>
       <footer class="foot">
-        <span class="shortcuts">Ctrl+Enter translate · Ctrl+L clear · Ctrl+D switch direction · Ctrl+, settings</span>
         <span class="spacer"></span>
-        <button id="clip-watch" type="button" aria-pressed="false" title="Translate copied text: off">Clipboard</button>
+        <button id="clip-watch" type="button" aria-pressed="false" title="Translate copied text: off">Clipboard off</button>
         <button id="layout" class="icon" type="button" title="Switch layout" aria-label="Switch layout">
           <!-- The icon shows the layout a click switches to. -->
           <svg class="to-side" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
