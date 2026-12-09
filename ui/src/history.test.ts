@@ -39,6 +39,10 @@ describe("filterEntries", () => {
   it("an empty query returns all, in order", () => {
     expect(filterEntries(list, "  ", false).map((e) => e.id)).toEqual(["a", "b", "c"]);
   });
+  it("uses a caller-supplied search key instead of lowercasing the text itself", () => {
+    const keys = new Map(list.map((e) => [e.id, e.id === "c" ? "needle" : "other"]));
+    expect(filterEntries(list, "needle", false, (e) => keys.get(e.id)!).map((e) => e.id)).toEqual(["c"]);
+  });
   it("starredOnly keeps starred entries", () => {
     expect(filterEntries(list, "", true).map((e) => e.id)).toEqual(["a"]);
   });

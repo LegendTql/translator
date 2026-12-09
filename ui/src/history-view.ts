@@ -1,7 +1,10 @@
 // History page: an in-window overlay like Settings, built with DOM APIs (entry text only via textContent).
 import * as api from "./api";
 import type { HistoryEntry } from "./api";
-import { filterEntries, groupByDay, timeLabel } from "./history";
+import { filterEntries, groupByDay, searchKey, timeLabel } from "./history";
+
+/** Rows show only the start of an entry: CSS clamps the rest anyway, and entries can be 40k characters. */
+const PREVIEW_CHARS = 300;
 
 export interface HistoryOptions {
   /** Called with the entry the user chose; the page closes right after. */
@@ -42,6 +45,15 @@ function show(all: HistoryEntry[], opts: HistoryOptions): Promise<void> {
     let starredOnly = false;
     let selected: string | null = null;
     let visible: HistoryEntry[] = [];
+    // Lowercased search text per entry, computed once while the page is open.
+    const keys = new Map<string, string>();
+    const keyOf = (e: HistoryEntry): string => {
+      let k = keys.get(e.id);
+      if (k === undefined) keys.set(e.id, (k = searchKey(e)));
+      return k;
+    };
+    // Ids with a star or delete request in flight: a second press for the same id is ignored.
+    const pending = new Set<string>();
 
     const searchBox = h("input", { type: "search", className: "search", placeholder: "Search", autocomplete: "off", spellcheck: false });
     searchBox.setAttribute("aria-label", "Search history");
@@ -103,7 +115,7 @@ function show(all: HistoryEntry[], opts: HistoryOptions): Promise<void> {
     }
 
     function render(): void {
-      visible = filterEntries(all, query, starredOnly);
+      visible = filterEntries(all, query, starredOnly, keyOf);
       if (!visible.some((e) => e.id === selected)) selected = visible[0]?.id ?? null;
       list.replaceChildren();
       if (visible.length === 0) {
@@ -135,7 +147,7 @@ function show(all: HistoryEntry[], opts: HistoryOptions): Promise<void> {
         { className: "entry", role: "option" },
         h("span", { className: "time", textContent: timeLabel(e.created_at) }),
         star,
-        h("div", { className: "text" }, h("div", { className: "src", textContent: e.source_text }), h("div", { className: "out", textContent: e.output })),
+        h("div", { className: "text" }, h("div", { className: "src", textContent: e.source_text.slice(0, PREVIEW_CHARS) }), h("div", { className: "out", textContent: e.output.slice(0, PREVIEW_CHARS) })),
         del,
       );
       r.dataset.id = e.id;
@@ -147,20 +159,27 @@ function show(all: HistoryEntry[], opts: HistoryOptions): Promise<void> {
     const keepFocus = () => (list.contains(document.activeElement) ? selected : null);
 
     async function toggleStar(e: HistoryEntry): Promise<void> {
+      if (pending.has(e.id)) return;
+      pending.add(e.id);
       const focusId = keepFocus();
+      const want = !e.starred;
       try {
-        await api.starHistory(e.id, !e.starred);
+        await api.starHistory(e.id, want);
       } catch (err) {
         failed(err);
         return;
+      } finally {
+        pending.delete(e.id);
       }
       showError("");
-      e.starred = !e.starred;
+      e.starred = want;
       render();
       if (focusId) select(selected, true);
     }
 
     async function remove(e: HistoryEntry): Promise<void> {
+      if (pending.has(e.id)) return;
+      pending.add(e.id);
       const at = visible.findIndex((v) => v.id === e.id);
       const next = visible[at + 1] ?? visible[at - 1];
       const hadFocus = list.contains(document.activeElement);
@@ -169,9 +188,12 @@ function show(all: HistoryEntry[], opts: HistoryOptions): Promise<void> {
       } catch (err) {
         failed(err);
         return;
+      } finally {
+        pending.delete(e.id);
       }
       showError("");
-      all.splice(all.indexOf(e), 1);
+      const at2 = all.indexOf(e);
+      if (at2 >= 0) all.splice(at2, 1);
       if (selected === e.id) selected = next?.id ?? null;
       render();
       if (hadFocus && selected) select(selected, true);
@@ -205,7 +227,7 @@ function show(all: HistoryEntry[], opts: HistoryOptions): Promise<void> {
       } else if (e.ctrlKey || e.altKey || e.metaKey) return;
       else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        if (inSearch && e.key === "ArrowDown") {
+        if (inSearch) {
           if (selected) select(selected, true);
         } else if (onRow) move(e.key === "ArrowDown" ? 1 : -1);
       } else if (e.key === "Enter" && (inSearch || onRow)) {

@@ -24,11 +24,15 @@ export function dayLabel(ts: number, now: number): string {
   });
 }
 
-export function filterEntries(entries: HistoryEntry[], query: string, starredOnly: boolean): HistoryEntry[] {
+/** Lowercased source and output joined, for matching; compute once per entry and reuse. */
+export const searchKey = (e: HistoryEntry): string => `${e.source_text}\u0000${e.output}`.toLowerCase();
+
+/** `keyOf` lets a caller cache the lowercased text instead of redoing it on every keystroke. */
+export function filterEntries(
+  entries: HistoryEntry[], query: string, starredOnly: boolean, keyOf: (e: HistoryEntry) => string = searchKey,
+): HistoryEntry[] {
   const q = query.trim().toLowerCase();
-  return entries.filter(
-    (e) => (!starredOnly || e.starred) && (q === "" || e.source_text.toLowerCase().includes(q) || e.output.toLowerCase().includes(q)),
-  );
+  return entries.filter((e) => (!starredOnly || e.starred) && (q === "" || keyOf(e).includes(q)));
 }
 
 export function groupByDay(entries: HistoryEntry[], now: number): { label: string; entries: HistoryEntry[] }[] {

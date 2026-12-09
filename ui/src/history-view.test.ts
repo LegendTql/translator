@@ -159,6 +159,56 @@ describe("history view", () => {
     expect(rows()[0].querySelector("button")!.getAttribute("aria-label")).toBe("Star");
   });
 
+  it("a quick second Ctrl+S does not flip the display away from what was stored", async () => {
+    await open();
+    press(search(), "s", { ctrlKey: true });
+    press(search(), "s", { ctrlKey: true });
+    await flush();
+    expect(api.starHistory).toHaveBeenCalledTimes(1);
+    expect(api.starHistory).toHaveBeenCalledWith("a", true);
+    expect(rows()[0].querySelector("button")!.getAttribute("aria-label")).toBe("Unstar");
+    press(search(), "s", { ctrlKey: true });
+    await flush();
+    expect(api.starHistory).toHaveBeenLastCalledWith("a", false);
+    expect(rows()[0].querySelector("button")!.getAttribute("aria-label")).toBe("Star");
+  });
+
+  it("Delete auto-repeat deletes once and removes no other row", async () => {
+    await open();
+    press(search(), "ArrowDown");
+    press(rows()[0], "Delete");
+    press(rows()[0], "Delete");
+    await flush();
+    expect(api.deleteHistory).toHaveBeenCalledTimes(1);
+    expect(rows().map((r) => r.dataset.id)).toEqual(["b", "c"]);
+  });
+
+  it("a failed delete leaves the row and shows an alert", async () => {
+    vi.mocked(api.deleteHistory).mockRejectedValue("disk full");
+    await open();
+    rows()[0].querySelector<HTMLButtonElement>('button[aria-label="Delete"]')!.click();
+    await flush();
+    expect(rows()).toHaveLength(3);
+    expect(q('[role="alert"]').textContent).toBe("Couldn't update history: disk full");
+  });
+
+  it("up arrow in the search box also focuses the selected entry without moving the selection", async () => {
+    await open();
+    press(search(), "ArrowUp");
+    expect(document.activeElement).toBe(rows()[0]);
+    expect(rows()[0].getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("rows carry only a prefix of a very long entry, and search still finds text beyond it", async () => {
+    const long = "x".repeat(5000) + " needle";
+    vi.mocked(api.listHistory).mockResolvedValue([mk("L", now, long, long)]);
+    await open();
+    expect(q(".src").textContent!.length).toBeLessThanOrEqual(300);
+    expect(q(".out").textContent!.length).toBeLessThanOrEqual(300);
+    type("NEEDLE");
+    expect(rows()).toHaveLength(1);
+  });
+
   it("Esc closes, resolves the promise and clears the open flag", async () => {
     await open();
     expect(isHistoryOpen()).toBe(true);
