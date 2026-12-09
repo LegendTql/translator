@@ -16,7 +16,7 @@ Screenshot translate was also chosen, but as a **separate project** after this o
 - **Opening the page:** a History page opens with **Ctrl+H** or a clock button in the header. It's an in-window overlay like Settings, and **Esc** closes it.
 - **Day groups:** newest first, under the headings "Today", "Yesterday", then e.g. "Mon, Dec 7" (with the year if it isn't the current year: "Mon, Dec 7, 2025"). Each entry shows its time (24-hour, e.g. 14:02), its star, and the start of the original and of the translation (two lines each at most).
 - **Search** (focused when the page opens): case-insensitive and matching either side. "★ only" shows starred entries. Both keep the day headings; empty days are hidden.
-- **Keys on the page:**
+- **Keys on the page:** ↑/↓ also move focus from the search box to the entries, so Delete works after them.
   - ↑/↓ moves the selection.
   - **Enter** or a click opens the entry.
   - **Ctrl+S** or the ☆ button toggles the star.
@@ -84,6 +84,7 @@ Screenshot translate was also chosen, but as a **separate project** after this o
 ## Builder's calls
 - **F1** for Help.
 - Entry fields: `id`, `created_at` in ms since the epoch, `source_text`, `output`, `source` (detected or manual language code, or `"auto"`), `target`, `engine`, `starred`.
+- After a save, the short in-window message says "Saved to history". If the save fails, it says "Couldn't save to history: <error>".
 - Delete without confirmation.
 - The toast on every clipboard-watch event.
 - The recorder's key set: A–Z, 0–9 and F1–F12.
