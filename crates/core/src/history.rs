@@ -48,6 +48,8 @@ struct HistoryFile {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct History {
     entries: Vec<HistoryEntry>,
+    /// False when the file on disk could not be read and could not be set aside: saving would destroy it.
+    unsafe_to_write: bool,
 }
 
 impl History {
@@ -58,20 +60,23 @@ impl History {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return History::default(),
             Err(_) => {
-                let _ = std::fs::copy(path, bad_path(path));
-                return History::default();
+                let kept = std::fs::copy(path, bad_path(path)).is_ok();
+                return History { unsafe_to_write: !kept, ..History::default() };
             }
         };
         match serde_json::from_slice::<HistoryFile>(&text) {
-            Ok(f) if f.version == CURRENT_VERSION => History { entries: f.entries },
+            Ok(f) if f.version == CURRENT_VERSION => History { entries: f.entries, unsafe_to_write: false },
             _ => {
-                let _ = std::fs::write(bad_path(path), &text);
-                History::default()
+                let kept = std::fs::write(bad_path(path), &text).is_ok();
+                History { unsafe_to_write: !kept, ..History::default() }
             }
         }
     }
 
     pub fn save(&self, path: &Path) -> Result<(), HistoryError> {
+        if self.unsafe_to_write {
+            return Err(HistoryError::Io("History couldn't be read, so it was not overwritten".into()));
+        }
         let io = |e: std::io::Error| HistoryError::Io(e.to_string());
         let file = HistoryFile { version: CURRENT_VERSION, entries: self.entries.clone() };
         let json = serde_json::to_string(&file).map_err(|e| HistoryError::Io(e.to_string()))?;

@@ -117,3 +117,32 @@ fn unknown_version_is_set_aside() {
     assert!(History::load(&path).entries().is_empty());
     assert!(dir.path().join("history.json.bad").exists());
 }
+
+#[test]
+fn unreadable_history_is_never_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.json");
+    // Reading a directory fails with something other than NotFound, and so does copying it aside.
+    std::fs::create_dir(&path).unwrap();
+    let mut h = History::load(&path);
+    assert!(h.entries().is_empty());
+    h.add(ne("A", "zh-Hans", "a"), 1000).unwrap();
+    assert_eq!(
+        h.save(&path),
+        Err(HistoryError::Io("History couldn't be read, so it was not overwritten".into()))
+    );
+    assert!(path.is_dir());
+    assert!(!dir.path().join("history.json.tmp").exists());
+}
+
+#[test]
+fn invalid_history_that_cannot_be_set_aside_is_not_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.json");
+    std::fs::write(&path, "not json").unwrap();
+    std::fs::create_dir(dir.path().join("history.json.bad")).unwrap(); // the set-aside write fails
+    let mut h = History::load(&path);
+    h.add(ne("A", "zh-Hans", "a"), 1000).unwrap();
+    assert!(matches!(h.save(&path), Err(HistoryError::Io(_))));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "not json");
+}
