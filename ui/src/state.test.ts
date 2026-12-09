@@ -540,11 +540,36 @@ describe("state", () => {
       expect(auto.detection?.top).toBeNull();
     });
 
+    const restoreOf = (source: string, target: string): Event =>
+      ({ type: "restore", entry: { source_text: "Hello", output: "你好", source, target } });
+    const ctrlEnterAfter = (restore: Event, ...between: Event[]) =>
+      run(base(), restore, ...between, { type: "translateNow", save: true });
+
     it("ctrl_enter_after_restore_saves_without_translating", () => {
-      const [, fx] = run(base(), restoreEv(), { type: "translateNow", save: true },
-        { type: "detected", detection: det("en") }, resolved("zh-Hans", "Hello"));
+      const [, fx] = ctrlEnterAfter(restoreEv());
       expect(saves(fx)).toEqual([{ type: "saveHistory", entry }]);
       expect(types(fx)).not.toContain("translate");
+      expect(types(fx)).not.toContain("detect");
+    });
+
+    it("ctrl_enter_after_restore_keeps_a_non_default_target", () => {
+      const [s, fx] = ctrlEnterAfter(restoreOf("en", "ja"));
+      expect(saves(fx)).toEqual([{ type: "saveHistory", entry: { ...entry, target: "ja" } }]);
+      expect(types(fx)).not.toEqual(expect.arrayContaining(["detect", "translate"]));
+      expect(s.targetManual).toBe(false);
+    });
+
+    it("ctrl_enter_after_restore_keeps_a_manual_source", () => {
+      const [, fx] = ctrlEnterAfter(restoreOf("zh", "zh-Hans"));
+      expect(saves(fx)).toEqual([{ type: "saveHistory", entry: { ...entry, source: "zh" } }]);
+      expect(types(fx)).not.toContain("detect");
+      expect(types(fx)).not.toContain("translate");
+    });
+
+    it("editing_after_restore_makes_ctrl_enter_translate_normally", () => {
+      const [, fx] = ctrlEnterAfter(restoreEv(), input("Hello again"));
+      expect(types(fx)).toContain("detect");
+      expect(saves(fx)).toEqual([]);
     });
   });
 });

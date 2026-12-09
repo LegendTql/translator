@@ -20,6 +20,8 @@ export interface State {
   inFlight: { text: string; source: string; target: string; engine: string; fromClipboard: boolean; save: boolean } | null;
   /** Ctrl+Enter asked to save this text; consumed by the request it starts (or by an equal finished one). */
   saveFor: string | null;
+  /** A history entry was restored and its text is untouched: Ctrl+Enter saves it as it is, without re-detecting. */
+  restored: boolean;
 }
 export type Event =
   | { type: "input"; text: string; replacedAll: boolean } | { type: "debounceFired" } | { type: "translateNow"; save?: boolean }
@@ -43,7 +45,7 @@ export function initial(engines: string[], engine: string, autoCopy = false): St
     source: null, sourceManual: false, target: null, targetManual: false,
     engine, engines,
     output: "", truncated: false, notices: [], error: null, busy: false,
-    view: "rendered", autoCopy, fromClipboard: false, manualCopy: false, lastOk: null, inFlight: null, saveFor: null,
+    view: "rendered", autoCopy, fromClipboard: false, manualCopy: false, lastOk: null, inFlight: null, saveFor: null, restored: false,
   };
 }
 
@@ -71,7 +73,7 @@ function translate(s: State): [State, Effect[]] {
   const flight = { ...req, fromClipboard: s.fromClipboard, save: wantSave };
   const seq = s.seq + 1;
   return [
-    { ...s, saveFor: null, seq, busy: true, output: "", truncated: false, notices: [], error: null, manualCopy: false, lastOk: null, inFlight: flight },
+    { ...s, saveFor: null, restored: false, seq, busy: true, output: "", truncated: false, notices: [], error: null, manualCopy: false, lastOk: null, inFlight: flight },
     [{ type: "translate", seq, text: s.text, source, target: s.target, engine: s.engine }],
   ];
 }
@@ -94,7 +96,7 @@ function clear(s: State, text: string): [State, Effect[]] {
     {
       ...s, text, seq: s.seq + 1, detection: null, source: null, target: null,
       sourceManual: false, targetManual: false,
-      output: "", truncated: false, notices: [], error: null, busy: false, lastOk: null, inFlight: null, saveFor: null,
+      output: "", truncated: false, notices: [], error: null, busy: false, lastOk: null, inFlight: null, saveFor: null, restored: false,
     },
     [{ type: "cancel" }, { type: "cancelDebounce" }],
   ];
@@ -106,7 +108,7 @@ export function update(s: State, e: Event): [State, Effect[]] {
       if (isBlank(e.text)) return clear(s, e.text);
       const reset = e.replacedAll ? { sourceManual: false, targetManual: false } : {};
       return [
-        { ...s, ...reset, text: e.text, fromClipboard: false, saveFor: s.saveFor === e.text ? s.saveFor : null },
+        { ...s, ...reset, text: e.text, fromClipboard: false, saveFor: s.saveFor === e.text ? s.saveFor : null, restored: s.restored && e.text === s.text },
         [{ type: "scheduleDebounce" }],
       ];
     }
@@ -117,7 +119,7 @@ export function update(s: State, e: Event): [State, Effect[]] {
     case "clipboardText": {
       if (isBlank(e.text)) return [s, []];
       // No debounce: the text is complete the moment it is copied.
-      const [n, fx] = startPipeline({ ...s, text: e.text, sourceManual: false, targetManual: false, fromClipboard: true, saveFor: null });
+      const [n, fx] = startPipeline({ ...s, text: e.text, sourceManual: false, targetManual: false, fromClipboard: true, saveFor: null, restored: false });
       return [n, [{ type: "cancelDebounce" }, ...fx]];
     }
     case "settingsChanged":
@@ -127,6 +129,10 @@ export function update(s: State, e: Event): [State, Effect[]] {
     case "debounceFired":
       return startPipeline(s);
     case "translateNow": {
+      if (e.save && s.restored && s.lastOk && s.lastOk.text === s.text && !s.inFlight) {
+        const { text, ...rest } = s.lastOk;
+        return [s, [{ type: "cancelDebounce" }, { type: "saveHistory", entry: { source_text: text, output: s.output, ...rest } }]];
+      }
       const [n, fx] = startPipeline(e.save && !isBlank(s.text) ? { ...s, saveFor: s.text } : s);
       return [n, [{ type: "cancelDebounce" }, ...fx]];
     }
@@ -173,7 +179,7 @@ export function update(s: State, e: Event): [State, Effect[]] {
       return [
         {
           ...s, text: e2.source_text, output: e2.output, seq: s.seq + 1, busy: false, error: null,
-          truncated: false, notices: [], fromClipboard: false, manualCopy: false, saveFor: null,
+          truncated: false, notices: [], fromClipboard: false, manualCopy: false, saveFor: null, restored: true,
           target: e2.target, targetManual: false, sourceManual: false,
           source: lang ? { kind: "lang", lang } : { kind: "auto" },
           detection: { top: lang, ranked: lang ? [lang] : [] },
