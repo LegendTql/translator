@@ -695,6 +695,7 @@ html[data-layout="side"] .foot .to-stacked { display: block; }
   box-shadow: var(--sheet-shadow);
   font-size: calc(13 * var(--px));
 }
+.help-panel:focus { outline: none; }
 .help-panel h2 { margin: 0 0 10px; font-size: calc(15 * var(--px)); font-weight: 600; text-align: center; }
 .help-panel h3 { margin: 14px 0 4px; font-size: calc(11 * var(--px)); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .help-panel table { width: 100%; border-collapse: collapse; }

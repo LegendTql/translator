@@ -955,6 +955,15 @@ describe("help page", () => {
     expect(document.activeElement).toBe(byId("input"));
   });
 
+  it("F1 moves focus out of the input into the page", async () => {
+    byId("input").focus();
+    expect(document.activeElement).toBe(byId("input"));
+    f1();
+    await flush();
+    expect(document.activeElement).not.toBe(byId("input"));
+    expect(document.activeElement).toBe(document.querySelector(".help-panel"));
+  });
+
   it("F1 with a modifier does nothing", async () => {
     f1({ ctrlKey: true });
     f1({ shiftKey: true });

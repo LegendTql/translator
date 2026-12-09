@@ -41,6 +41,11 @@ describe("help page", () => {
     expect(HELP_ROWS.map((g) => g.title)).toEqual(titles.slice(0, 4));
   });
 
+  it("takes focus when it opens", () => {
+    void openHelp({ clipboardShortcut: "" });
+    expect(document.activeElement).toBe(document.querySelector(".help-panel"));
+  });
+
   it("shows none when the clipboard shortcut is empty", () => {
     void openHelp({ clipboardShortcut: "" });
     const last = [...document.querySelectorAll(".help-panel tr")].pop()!;

@@ -82,7 +82,7 @@ export function openHelp(opts: HelpOptions): Promise<void> {
     ];
     const panel = h(
       "div",
-      { className: "help-panel sheet", role: "dialog", ariaModal: "true", ariaLabel: "Help" },
+      { className: "help-panel sheet", role: "dialog", ariaModal: "true", ariaLabel: "Help", tabIndex: -1 },
       h("h2", { textContent: "Help" }),
       ...groups.flatMap((g) => [h("h3", { textContent: g.title }), table(g.rows)]),
     );
@@ -109,5 +109,6 @@ export function openHelp(opts: HelpOptions): Promise<void> {
     }
     document.addEventListener("keydown", onEsc, true);
     document.body.append(overlay);
+    panel.focus();
   });
 }
