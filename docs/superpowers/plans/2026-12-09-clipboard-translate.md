@@ -46,7 +46,7 @@
 - Never raise or focus the window.
 - Start immediately, with no debounce.
 
-**Do-not-monitor formats.** The presence of any of these skips the copy: `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`, `CanIncludeInClipboardHistory`.
+**Do-not-monitor formats.** `ExcludeClipboardContentFromMonitorProcessing` or `Clipboard Viewer Ignore` being present skips the copy; `CanIncludeInClipboardHistory` skips it only when its DWORD value is 0 (changed during implementation: Windows can set it on ordinary copies).
 
 **Unchanged and required:**
 - Security properties: CSP, keys never in the UI.
