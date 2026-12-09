@@ -6,7 +6,8 @@ The user often copies text in another app and wants to **read** the translation 
 ## Goals
 - Setting **"Translate copied text"**, off by default (Settings › Clipboard).
 - A footer marker shows on/off; clicking it toggles.
-- **Global shortcut**: default `Ctrl+Alt+C`, editable in Settings; empty means no shortcut. Each press toggles and shows a Windows notification: `Clipboard translation: on` / `Clipboard translation: off`. If the shortcut can't be registered (taken by another app or invalid), Settings shows why and the user can pick another.
+- **Global shortcut**: default `Ctrl+Alt+T`, editable in Settings; empty means no shortcut. Each press toggles and shows a Windows notification: `Clipboard translation: on` / `Clipboard translation: off`. If the shortcut can't be registered (taken by another app or invalid), Settings shows why and the user can pick another.
+- The default shortcut is Ctrl+Alt+T; it changed from Ctrl+Alt+C because that is the in-app Copy formatted key.
 - A copy from another app replaces the input (source/target back to automatic) and translates immediately, with no debounce. The window is **not** raised or focused. The result is **not** auto-copied. If a newer copy arrives, the newer copy wins (the existing seq logic).
 
 ## What is ignored

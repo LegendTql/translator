@@ -111,7 +111,7 @@ run's `translator-windows-installer` artifact.
 
 ## Translating copied text
 
-Turn it on with the footer's **Clipboard** button, with Ctrl+Alt+C from any app (a
+Turn it on with the footer's **Clipboard** button, with Ctrl+Alt+T from any app (a
 notification confirms On or Off), or in Settings › Clipboard › Translate copied text. While
 it is on, text you copy in another app is put in the input and translated at once, without
 bringing the window to the front. It is off by default and the setting is saved.
@@ -192,7 +192,7 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 15. Clipboard translation: turn on the footer's Clipboard button (it looks pressed). Copy
     English text in Notepad: the app translates it without coming to the front, and
     pasting still gives the English.
-16. Ctrl+Alt+C from any app toggles it and shows a "Clipboard translation: on/off"
+16. Ctrl+Alt+T from any app toggles it and shows a "Clipboard translation: on/off"
     notification; the footer marker follows, also while Settings is open.
 17. Copying `12345` or an image does nothing.
 18. A password copied from a password manager is ignored.
@@ -201,9 +201,7 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 20. If another app already uses the shortcut (or enter an invalid one such as `Ctrl+`),
     Settings shows the error and does not save.
 
-Note: the default clipboard shortcut, Ctrl+Alt+C, is also the in-app Copy formatted key;
-while the shortcut is registered, change or clear it in Settings › Clipboard to use
-Copy formatted by key (its button always works). Ctrl+Alt+C is the same as AltGr+C on some keyboard layouts and may clash with
+Note: Ctrl+Alt+C is the same as AltGr+C on some keyboard layouts and may clash with
 typing there; Ctrl+Shift+C and the Copy formatted button still work.
 
 ## Adding a language

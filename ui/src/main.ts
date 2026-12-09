@@ -294,9 +294,19 @@ function setClipMarker(on: boolean, shortcut = clipShortcut): void {
   el.clipWatch.title = `Translate copied text: ${on ? "on" : "off"}${shortcut ? ` (${shortcut})` : ""}`;
 }
 
+// A failed toggle shows briefly on the marker's title (the error never contains clipboard text).
+let clipErrorTimer: ReturnType<typeof setTimeout> | undefined;
+function flashClipError(err: unknown): void {
+  console.error("clipboard toggle failed:", err);
+  el.clipWatch.title = `Couldn't toggle clipboard translation: ${String(err)}`;
+  clearTimeout(clipErrorTimer);
+  clipErrorTimer = setTimeout(() => setClipMarker(clipOn), 3000);
+}
+
 // The window is never raised or focused for these; the translation starts at once and is not auto-copied.
 function onClipboardText(text: string): void {
-  if (!acceptClip(text, { focused: document.hasFocus(), input: el.input.value })) return;
+  if (text.trim() === "" || !acceptClip(text, { focused: document.hasFocus(), input: el.input.value })) return;
+  jump?.clear();
   el.input.value = text;
   dispatch({ type: "clipboardText", text });
 }
@@ -428,7 +438,7 @@ function wire(): void {
   el.viewRendered.addEventListener("click", () => state.view !== "rendered" && dispatch({ type: "toggleView" }));
   el.viewMarkdown.addEventListener("click", () => state.view !== "markdown" && dispatch({ type: "toggleView" }));
   el.layout.addEventListener("click", () => void toggleLayout());
-  el.clipWatch.addEventListener("click", () => api.setClipboardWatch(!clipOn).catch((err) => console.error("clipboard toggle failed:", err)));
+  el.clipWatch.addEventListener("click", () => api.setClipboardWatch(!clipOn).catch(flashClipError));
   el.copy.addEventListener("click", () => void copy(el.copy, false));
   el.copyFormatted.addEventListener("click", () => void copy(el.copyFormatted, true));
   // Middle-click (auxclick) too: otherwise the webview would open the link itself.

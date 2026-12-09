@@ -62,7 +62,7 @@ pub struct Settings {
     /// Translate text as it is copied.
     #[serde(default)]
     pub clipboard_watch: bool,
-    /// Global shortcut that translates the clipboard; empty means none.
+    /// Global shortcut that toggles clipboard translation (default Ctrl+Alt+T); empty means none.
     #[serde(default = "default_clipboard_shortcut")]
     pub clipboard_shortcut: String,
 }
@@ -172,7 +172,7 @@ fn default_layout() -> String {
 }
 
 fn default_clipboard_shortcut() -> String {
-    "Ctrl+Alt+C".into()
+    "Ctrl+Alt+T".into()
 }
 
 fn default_font_size() -> u32 {

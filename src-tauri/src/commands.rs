@@ -553,7 +553,7 @@ mod tests {
         let (dir, state) = temp_state("shortcut-error");
         let json = serde_json::to_value(settings_dto(&state)).unwrap();
         assert_eq!(json["shortcut_error"], serde_json::Value::Null);
-        assert_eq!(json["clipboard_shortcut"], "Ctrl+Alt+C");
+        assert_eq!(json["clipboard_shortcut"], "Ctrl+Alt+T");
 
         let msg = "Can't use Ctrl+Alt+C: another app may already use it";
         *state.shortcut_error.lock().unwrap() = Some(msg.into());

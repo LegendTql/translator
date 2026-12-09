@@ -20,7 +20,7 @@
 
 **Settings additions.** Both have serde defaults, and `version` stays 1:
 - `clipboard_watch: bool`, default `false`.
-- `clipboard_shortcut: String`, default `"Ctrl+Alt+C"`. Empty means no shortcut. At most 50 characters, with no control characters.
+- `clipboard_shortcut: String`, default `"Ctrl+Alt+T"` (changed from Ctrl+Alt+C because that is the in-app Copy formatted key). Empty means no shortcut. At most 50 characters, with no control characters.
   - Otherwise the error is `SettingsError::InvalidShortcut`, with the exact text `"Shortcut must be at most 50 characters with no control characters"`.
 
 **Exact strings:**
@@ -32,7 +32,7 @@
 | Shortcut errors | `"\"{s}\" isn't a valid shortcut"` (parse) and `"Can't use {s}: another app may already use it"` (registration) |
 | Settings group | `"Clipboard"` |
 | Checkbox | `"Translate copied text"` |
-| Field | `"Shortcut"`, placeholder `"e.g. Ctrl+Alt+C"` |
+| Field | `"Shortcut"`, placeholder `"e.g. Ctrl+Alt+T"` |
 | Help line | `"Works from any app. Leave empty for no shortcut."` |
 
 **Events (Rust → UI):**
@@ -79,7 +79,7 @@
   - `None` for each of: `"   \n"`, `"12345"`, `"3.14"`, `"2026-12-09"`, `"+86 138 0000 0000"`, `"$1,299.00"`, `"50%"`, `"→ ✓ 🙂"`
   - `Some` for each of: `"第3章"`, `"v2"`, `"a".repeat(20_000)`
   - `None` for `"a".repeat(20_001)`
-  - Defaults: `clipboard_watch == false` and `clipboard_shortcut == "Ctrl+Alt+C"`.
+  - Defaults: `clipboard_watch == false` and `clipboard_shortcut == "Ctrl+Alt+T"`.
   - The old-settings test gains both fields: a file without them loads with the defaults and no `.bad`.
   - Validation:
     - a 51-char shortcut is rejected with the exact message;
@@ -160,7 +160,7 @@
   - `input` and `clearInput` set `fromClipboard: false`;
   - `done` adds the copy effect only when `!s.fromClipboard`.
 - `main.ts`, on `clipboard-text`: if `acceptClip(text, { focused: document.hasFocus(), input: el.input.value })`, set `el.input.value` and dispatch `clipboardText`. Never focus the window.
-- Footer: a `#clip-watch` button with `aria-pressed`, the label `Clipboard`, and a title of the form ``Translate copied text: on (Ctrl+Alt+C)``, using the current shortcut. If the shortcut is empty, the parenthesis is omitted. A click calls `setClipboardWatch(!on)`. A `clipboard-watch` event updates the button, and an open Settings sheet through an exported `syncClipboardWatch(on)` in `settings-view.ts`.
+- Footer: a `#clip-watch` button with `aria-pressed`, the label `Clipboard`, and a title of the form ``Translate copied text: on (Ctrl+Alt+T)``, using the current shortcut. If the shortcut is empty, the parenthesis is omitted. A click calls `setClipboardWatch(!on)`. A `clipboard-watch` event updates the button, and an open Settings sheet through an exported `syncClipboardWatch(on)` in `settings-view.ts`.
 - Settings: a "Clipboard" group after Network with:
   - the checkbox;
   - the shortcut field;
@@ -191,7 +191,7 @@
 - [ ] RED, then implement, then GREEN. Run vitest in `ui/` and `tsc`.
 - [ ] README: add the feature description and these acceptance steps:
   1. Copy English in Notepad: the app translates without coming to the front, and pasting still gives the English.
-  2. Ctrl+Alt+C toggles, shows the notification, and the footer marker follows.
+  2. Ctrl+Alt+T toggles, shows the notification, and the footer marker follows.
   3. `12345` and an image are ignored.
   4. A password copied from a password manager is ignored.
   5. A typed translation's auto-copy causes no re-translation.

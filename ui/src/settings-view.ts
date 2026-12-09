@@ -283,7 +283,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       watch.checked = on;
     };
     const shortcut = text(rows.clipboard_shortcut, (v) => (rows.clipboard_shortcut = v));
-    Object.assign(shortcut, { placeholder: "e.g. Ctrl+Alt+C", autocomplete: "off", spellcheck: false });
+    Object.assign(shortcut, { placeholder: "e.g. Ctrl+Alt+T", autocomplete: "off", spellcheck: false });
 
     // ---- Appearance: every change previews on the whole window at once ----
     const preview = () => applyTheme(themeOf(rows));

@@ -25,7 +25,7 @@ const settingsDto = {
   font_size: 15,
   layout: "stacked",
   clipboard_watch: false,
-  clipboard_shortcut: "Ctrl+Alt+C",
+  clipboard_shortcut: "Ctrl+Alt+T",
   shortcut_error: null,
   keys_set: { claude: true },
 };
@@ -772,7 +772,7 @@ describe("main", () => {
       expect(api.setClipboardWatch).toHaveBeenLastCalledWith(true);
       emitWatch({ on: true });
       expect(btn.getAttribute("aria-pressed")).toBe("true");
-      expect(btn.title).toBe("Translate copied text: on (Ctrl+Alt+C)");
+      expect(btn.title).toBe("Translate copied text: on (Ctrl+Alt+T)");
       btn.click();
       expect(api.setClipboardWatch).toHaveBeenLastCalledWith(false);
     });
@@ -781,7 +781,7 @@ describe("main", () => {
       const btn = byId<HTMLButtonElement>("clip-watch");
       emitWatch({ on: false });
       expect(btn.getAttribute("aria-pressed")).toBe("false");
-      expect(btn.title).toBe("Translate copied text: off (Ctrl+Alt+C)");
+      expect(btn.title).toBe("Translate copied text: off (Ctrl+Alt+T)");
       emitWatch({ on: true });
       expect(btn.getAttribute("aria-pressed")).toBe("true");
     });
@@ -798,6 +798,31 @@ describe("main", () => {
       expect(btn.getAttribute("aria-pressed")).toBe("true");
       expect(btn.title).toBe("Translate copied text: on (Ctrl+Shift+Y)");
       expect(document.querySelector(".overlay")).toBeNull();
+    });
+    it("ignores blank clipboard text and clears the quick-jump highlight when it fills the input", async () => {
+      const spy = focused(false);
+      input().value = "keep";
+      emitClip("   \n");
+      await flush();
+      expect(input().value).toBe("keep");
+      expect(document.querySelector("mark, .jump-hl")).toBeNull();
+      spy.mockRestore();
+    });
+
+    it("shows a failed toggle on the marker's title, then restores it", async () => {
+      vi.useFakeTimers();
+      try {
+        const btn = byId<HTMLButtonElement>("clip-watch");
+        const before = btn.title;
+        vi.mocked(api.setClipboardWatch).mockRejectedValueOnce("boom");
+        btn.click();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(btn.title).toBe("Couldn't toggle clipboard translation: boom");
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(btn.title).toBe(before);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

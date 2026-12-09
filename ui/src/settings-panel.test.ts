@@ -21,7 +21,7 @@ const dto = {
   font_size: 15,
   layout: "stacked",
   clipboard_watch: false,
-  clipboard_shortcut: "Ctrl+Alt+C",
+  clipboard_shortcut: "Ctrl+Alt+T",
   shortcut_error: null as string | null,
   keys_set: { claude: false, google: false, deepseek: false, deepl: false },
 };
@@ -333,8 +333,8 @@ describe("settings panel", () => {
       expect(box.type).toBe("checkbox");
       expect(box.checked).toBe(false);
       const sc = fieldIn(sec, "Shortcut").querySelector("input")!;
-      expect(sc.value).toBe("Ctrl+Alt+C");
-      expect(sc.placeholder).toBe("e.g. Ctrl+Alt+C");
+      expect(sc.value).toBe("Ctrl+Alt+T");
+      expect(sc.placeholder).toBe("e.g. Ctrl+Alt+T");
       expect(sec.querySelector(".help")?.textContent).toBe("Works from any app. Leave empty for no shortcut.");
       box.checked = true;
       box.dispatchEvent(new Event("change"));
@@ -347,11 +347,11 @@ describe("settings panel", () => {
     });
 
     it("shows shortcut_error as a help error line", async () => {
-      vi.mocked(api.getSettings).mockResolvedValueOnce({ ...dto, layout: "stacked" as const, shortcut_error: "Can't use Ctrl+Alt+C: another app may already use it" });
+      vi.mocked(api.getSettings).mockResolvedValueOnce({ ...dto, layout: "stacked" as const, shortcut_error: "Can't use Ctrl+Alt+T: another app may already use it" });
       const closed = openSettings();
       await tick();
       const line = section("Clipboard").querySelector(".help.error")!;
-      expect(line.textContent).toBe("Can't use Ctrl+Alt+C: another app may already use it");
+      expect(line.textContent).toBe("Can't use Ctrl+Alt+T: another app may already use it");
       esc();
       await closed;
     });

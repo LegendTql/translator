@@ -244,7 +244,7 @@ fn old_settings_without_new_fields_load() {
     assert_eq!(s.font_size, 15);
     assert_eq!(s.layout, "stacked");
     assert!(!s.clipboard_watch);
-    assert_eq!(s.clipboard_shortcut, "Ctrl+Alt+C");
+    assert_eq!(s.clipboard_shortcut, "Ctrl+Alt+T");
     assert!(!dir.path().join("settings.json.bad").exists());
 }
 
@@ -385,7 +385,7 @@ fn layout_defaults_to_stacked_and_validates() {
 fn clipboard_defaults() {
     let d = Settings::default();
     assert!(!d.clipboard_watch);
-    assert_eq!(d.clipboard_shortcut, "Ctrl+Alt+C");
+    assert_eq!(d.clipboard_shortcut, "Ctrl+Alt+T");
 }
 
 #[test]
