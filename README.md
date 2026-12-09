@@ -122,7 +122,8 @@ bringing the window to the front. It is off by default and the setting is saved.
   ignored.
 - The translation is never copied back automatically, so pasting still gives what you
   copied. The text this app copies itself (Copy buttons, auto-copy) is not translated again.
-- The shortcut can be changed or cleared in Settings › Clipboard. If another app already
+- The shortcut is changed in Settings › Clipboard: click the field and press the combination
+  (Ctrl or Alt plus a letter, digit or F1–F12); Backspace clears it. If another app already
   uses it, Settings shows the error and the shortcut stays unregistered.
 - Ctrl+Alt+T is registered system-wide, so on keyboard layouts where AltGr+T types a character
   it is unavailable in every app while registered; change or clear it in Settings › Clipboard.
@@ -217,8 +218,9 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 18. A password copied from a password manager that marks copies private (e.g. KeePass) is ignored.
 19. With Settings › Behavior › Copy result automatically on, a translation you typed is
     copied and does not trigger a second translation.
-20. If another app already uses the shortcut (or enter an invalid one such as `Ctrl+`),
-    Settings shows the error and does not save.
+20. In Settings › Clipboard, click the Shortcut field and press a combination such as
+    Ctrl+Alt+G: the field shows it and Save keeps it. Pressing a combination another app
+    already uses makes Settings show the error.
 21. History: translate `Hello` with Ctrl+Enter; a toast says "Saved to history". Press
     Ctrl+Enter again without editing: History still has one entry for it.
 22. Type text and wait for it to translate, and copy text with Clipboard translation on:

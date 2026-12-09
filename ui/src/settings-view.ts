@@ -1,4 +1,5 @@
 // Settings panel: an in-window modal overlay built with DOM APIs (all text via textContent / value).
+import { shortcutFromKey } from "./shortcut";
 import * as api from "./api";
 import type { OpenAiProfile, Rule, Settings } from "./api";
 import { ACCENT_PRESETS, FONT_SIZE_MAX, FONT_SIZE_MIN, applyTheme, clampFontSize, isSafeFontName, type Theme } from "./theme";
@@ -282,8 +283,48 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       rows.clipboard_watch = on;
       watch.checked = on;
     };
-    const shortcut = text(rows.clipboard_shortcut, (v) => (rows.clipboard_shortcut = v));
-    Object.assign(shortcut, { placeholder: "e.g. Ctrl+Alt+T", autocomplete: "off", spellcheck: false });
+    // The shortcut field records a key press instead of taking typed text.
+    const shortcut = h("input", { type: "text", value: rows.clipboard_shortcut, readOnly: true });
+    shortcut.dataset.recorder = "";
+    shortcut.autocomplete = "off";
+    let previous = rows.clipboard_shortcut;
+    let recorded = false;
+    const setShortcut = (v: string) => {
+      rows.clipboard_shortcut = v;
+      shortcut.value = v;
+    };
+    shortcut.addEventListener("focus", () => {
+      previous = rows.clipboard_shortcut;
+      recorded = false;
+      shortcut.value = "";
+      shortcut.placeholder = "Press a shortcut…";
+    });
+    shortcut.addEventListener("blur", () => {
+      if (!recorded) setShortcut(previous);
+      shortcut.placeholder = "";
+    });
+    shortcut.addEventListener("keydown", (e) => {
+      if (e.key === "Tab") return;
+      if (e.key === "Escape") {
+        setShortcut(previous);
+        recorded = true;
+        shortcut.blur();
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      e.preventDefault();
+      if (e.key === "Backspace" || e.key === "Delete") {
+        setShortcut("");
+        recorded = true;
+        return;
+      }
+      const combo = shortcutFromKey(e);
+      if (combo) {
+        setShortcut(combo);
+        recorded = true;
+      }
+    });
 
     // ---- Appearance: every change previews on the whole window at once ----
     const preview = () => applyTheme(themeOf(rows));
@@ -416,7 +457,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       group("Clipboard",
         field("Translate copied text", watch),
         field("Shortcut", shortcut),
-        h("p", { className: "help", textContent: "Works from any app. Leave empty for no shortcut." }),
+        h("p", { className: "help", textContent: "Click and press a combination. Backspace removes it. Works from any app." }),
         ...(dto.shortcut_error ? [h("p", { className: "help error", role: "alert", textContent: dto.shortcut_error })] : []),
       ),
       group("Behavior",
@@ -449,6 +490,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     }
     function onEsc(e: KeyboardEvent): void {
       if (e.key !== "Escape") return;
+      if ((e.target as HTMLElement | null)?.hasAttribute?.("data-recorder")) return;
       e.preventDefault();
       close();
     }

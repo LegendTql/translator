@@ -62,6 +62,7 @@ const root = document.documentElement;
 const section = (title: string) => [...document.body.querySelectorAll("section")].find((s) => s.querySelector("h3")?.textContent === title)!;
 const fieldIn = (sec: HTMLElement, label: string) => [...sec.querySelectorAll("label.field, .field")].find((l) => l.querySelector("span")?.textContent === label) as HTMLElement;
 const buttonNamed = (name: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent === name)!;
+const press = (el: HTMLElement, init: KeyboardEventInit) => el.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
 const esc = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 
 describe("settings panel", () => {
@@ -334,16 +335,64 @@ describe("settings panel", () => {
       expect(box.checked).toBe(false);
       const sc = fieldIn(sec, "Shortcut").querySelector("input")!;
       expect(sc.value).toBe("Ctrl+Alt+T");
-      expect(sc.placeholder).toBe("e.g. Ctrl+Alt+T");
-      expect(sec.querySelector(".help")?.textContent).toBe("Works from any app. Leave empty for no shortcut.");
+      expect(sc.readOnly).toBe(true);
+      expect(sc.hasAttribute("data-recorder")).toBe(true);
+      expect(sec.querySelector(".help")?.textContent).toBe("Click and press a combination. Backspace removes it. Works from any app.");
       box.checked = true;
       box.dispatchEvent(new Event("change"));
-      sc.value = "Ctrl+Shift+Y";
-      sc.dispatchEvent(new Event("input"));
+      sc.focus();
+      expect(sc.value).toBe("");
+      expect(sc.placeholder).toBe("Press a shortcut…");
+      press(sc, { code: "KeyA", shiftKey: true, key: "A" });
+      expect(sc.value).toBe("");
+      press(sc, { code: "KeyG", ctrlKey: true, key: "g" });
+      expect(sc.value).toBe("Ctrl+G");
+      sc.blur();
+      expect(sc.value).toBe("Ctrl+G");
       save();
       await closed;
-      expect(vi.mocked(api.saveSettings).mock.calls[0][0]).toMatchObject({ clipboard_watch: true, clipboard_shortcut: "Ctrl+Shift+Y" });
+      expect(vi.mocked(api.saveSettings).mock.calls[0][0]).toMatchObject({ clipboard_watch: true, clipboard_shortcut: "Ctrl+G" });
       expect("shortcut_error" in vi.mocked(api.saveSettings).mock.calls[0][0]).toBe(false);
+    });
+
+    it("Backspace clears the shortcut and saves it empty", async () => {
+      const closed = openSettings();
+      await tick();
+      const sc = fieldIn(section("Clipboard"), "Shortcut").querySelector("input")!;
+      sc.focus();
+      press(sc, { code: "Backspace", key: "Backspace" });
+      sc.blur();
+      expect(sc.value).toBe("");
+      save();
+      await closed;
+      expect(vi.mocked(api.saveSettings).mock.calls[0][0]).toMatchObject({ clipboard_shortcut: "" });
+    });
+
+    it("Esc while recording restores the value and keeps the sheet open; a second Esc closes it", async () => {
+      const closed = openSettings();
+      await tick();
+      const sc = fieldIn(section("Clipboard"), "Shortcut").querySelector("input")!;
+      sc.focus();
+      press(sc, { code: "KeyG", ctrlKey: true, key: "g" });
+      press(sc, { code: "Escape", key: "Escape" });
+      expect(sc.value).toBe("Ctrl+Alt+T");
+      expect(document.activeElement).not.toBe(sc);
+      expect(document.body.querySelector(".settings-panel")).not.toBeNull();
+      esc();
+      await closed;
+      expect(document.body.querySelector(".settings-panel")).toBeNull();
+    });
+
+    it("blur with nothing recorded restores the previous value", async () => {
+      const closed = openSettings();
+      await tick();
+      const sc = fieldIn(section("Clipboard"), "Shortcut").querySelector("input")!;
+      sc.focus();
+      expect(sc.value).toBe("");
+      sc.blur();
+      expect(sc.value).toBe("Ctrl+Alt+T");
+      esc();
+      await closed;
     });
 
     it("shows shortcut_error as a help error line", async () => {
