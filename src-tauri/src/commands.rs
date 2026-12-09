@@ -2,11 +2,13 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use futures::StreamExt;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use translator_core::engine::Route;
 use translator_core::run::{run_translation, Update};
 use translator_core::settings::is_valid_font_name;
@@ -16,6 +18,8 @@ use translator_core::{
     SecretStore, Settings, SourceChoice, TargetLang, TranslateRequest, Translator,
 };
 
+use crate::clipboard::{self, Hotkeys};
+
 const CLAUDE_BASE_URL: &str = "https://api.anthropic.com";
 const GOOGLE_BASE_URL: &str = "https://translation.googleapis.com";
 const GOOGLE_FREE_BASE_URL: &str = "https://translate.googleapis.com";
@@ -24,13 +28,17 @@ const DEEPSEEK_BASE_URL: &str = "https://api.deepseek.com/v1";
 const DEEPL_BASE_URL: &str = "https://api.deepl.com";
 
 pub struct AppState {
-    settings_path: PathBuf,
-    settings: Mutex<Settings>,
+    pub(crate) settings_path: PathBuf,
+    pub(crate) settings: Mutex<Settings>,
     detector: RwLock<Detector>,
     jobs: Jobs,
     secrets: Arc<dyn SecretStore>,
     /// Builds the HTTP client for a route; tests replace it to see which clients a job gets.
     connect: fn(&Route) -> Result<reqwest::Client, String>,
+    /// "Translate copied text" is on; the clipboard watcher reads it on every copy.
+    pub(crate) watch: Arc<AtomicBool>,
+    /// Why the clipboard shortcut is not registered, shown in Settings; `None` when it is (or is empty).
+    pub(crate) shortcut_error: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -39,6 +47,7 @@ impl AppState {
         let settings_path = config_dir.join("settings.json");
         let settings = load_settings(&settings_path);
         let detector = Detector::new(&settings.recognized_languages());
+        let watch = Arc::new(AtomicBool::new(settings.clipboard_watch));
         Self {
             settings_path,
             settings: Mutex::new(settings),
@@ -46,6 +55,8 @@ impl AppState {
             jobs: Jobs::new(),
             secrets,
             connect: Route::client,
+            watch,
+            shortcut_error: Mutex::new(None),
         }
     }
 
@@ -74,6 +85,8 @@ pub struct SettingsDto {
     #[serde(flatten)]
     settings: Settings,
     keys_set: HashMap<String, bool>,
+    /// Not part of `Settings`, so it never reaches `settings.json`.
+    shortcut_error: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -200,6 +213,10 @@ fn engine_for_job(state: &AppState, engine: &str) -> Result<Arc<dyn Translator>,
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> SettingsDto {
+    settings_dto(&state)
+}
+
+fn settings_dto(state: &AppState) -> SettingsDto {
     let settings = state.settings.lock().unwrap().clone();
     let keys_set = engine_entries(&settings)
         .into_iter()
@@ -208,12 +225,38 @@ pub fn get_settings(state: State<'_, AppState>) -> SettingsDto {
             (id, set)
         })
         .collect();
-    SettingsDto { settings, keys_set }
+    let shortcut_error = state.shortcut_error.lock().unwrap().clone();
+    SettingsDto { settings, keys_set, shortcut_error }
 }
 
 #[tauri::command]
-pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), String> {
-    apply_settings(&state, settings)
+pub fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings) -> Result<(), String> {
+    save_with_shortcut(app.global_shortcut(), &state, settings)
+}
+
+/// `apply_settings`, moving the clipboard shortcut first when it changed. The new shortcut is
+/// registered before saving: one another app holds refuses the save and the old one is put back.
+/// If the save then fails, the old shortcut is put back too.
+fn save_with_shortcut(keys: &dyn Hotkeys, state: &AppState, settings: Settings) -> Result<(), String> {
+    let old = state.settings.lock().unwrap().clipboard_shortcut.clone();
+    let new = settings.clipboard_shortcut.clone();
+    if new == old {
+        return apply_settings(state, settings);
+    }
+    settings.validate().map_err(|e| e.to_string())?;
+    let new_key = clipboard::parse_shortcut(&new)?;
+    // Only a registered old shortcut is moved, and put back on failure. A hand-edited file may
+    // hold one that never parsed, and startup may have failed to register it.
+    let old_key = clipboard::parse_shortcut(&old).ok().flatten().filter(|&k| keys.is_registered(k));
+    clipboard::swap_shortcut(keys, old_key, new_key, &new)?;
+    if let Err(e) = apply_settings(state, settings) {
+        if let Err(back) = clipboard::swap_shortcut(keys, new_key, old_key, &old) {
+            eprintln!("failed to restore the clipboard shortcut: {back}");
+        }
+        return Err(e);
+    }
+    *state.shortcut_error.lock().unwrap() = None;
+    Ok(())
 }
 
 /// Validates, checks that an HTTP client builds with the new proxy setting, then saves and
@@ -224,6 +267,7 @@ fn apply_settings(state: &AppState, settings: Settings) -> Result<(), String> {
     http_client(settings.proxy())?;
     translator_core::save_settings(&state.settings_path, &settings).map_err(|e| e.to_string())?;
     *state.detector.write().unwrap() = Detector::new(&settings.recognized_languages());
+    state.watch.store(settings.clipboard_watch, Ordering::SeqCst);
     *state.settings.lock().unwrap() = settings;
     Ok(())
 }
@@ -350,6 +394,14 @@ pub fn translate(
     Ok(())
 }
 
+/// Turns "Translate copied text" on or off from the footer; saved at once.
+#[tauri::command]
+pub fn set_clipboard_watch(app: AppHandle, state: State<'_, AppState>, on: bool) -> Result<(), String> {
+    clipboard::set_watch(&state, on)?;
+    clipboard::emit_watch(&app, on);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn cancel(state: State<'_, AppState>) {
     state.jobs.cancel_all();
@@ -367,6 +419,7 @@ pub fn set_last_engine(state: State<'_, AppState>, engine: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clipboard::tests::FakeKeys;
     use std::cell::RefCell;
     use translator_core::{MemorySecrets, OpenAiProfile};
 
@@ -485,6 +538,119 @@ mod tests {
         assert_eq!(state.settings.lock().unwrap().proxy(), Some("socks5://127.0.0.1:1080"));
         assert!(dir.join("settings.json").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn temp_state(name: &str) -> (PathBuf, AppState) {
+        let dir = std::env::temp_dir().join(format!("translator-commands-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = AppState::new(dir.clone(), Arc::new(MemorySecrets::default()));
+        (dir, state)
+    }
+
+    #[test]
+    fn get_settings_serialises_shortcut_error_but_never_saves_it() {
+        let (dir, state) = temp_state("shortcut-error");
+        let json = serde_json::to_value(settings_dto(&state)).unwrap();
+        assert_eq!(json["shortcut_error"], serde_json::Value::Null);
+        assert_eq!(json["clipboard_shortcut"], "Ctrl+Alt+C");
+
+        let msg = "Can't use Ctrl+Alt+C: another app may already use it";
+        *state.shortcut_error.lock().unwrap() = Some(msg.into());
+        let dto = settings_dto(&state);
+        assert_eq!(serde_json::to_value(&dto).unwrap()["shortcut_error"], msg);
+        // The UI saves what it got back; the error is not a setting.
+        apply_settings(&state, dto.settings).unwrap();
+        let saved = std::fs::read_to_string(dir.join("settings.json")).unwrap();
+        assert!(!saved.contains("shortcut_error"), "{saved}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saving_settings_switches_the_watcher() {
+        let (dir, state) = temp_state("watch");
+        apply_settings(&state, Settings { clipboard_watch: true, ..Default::default() }).unwrap();
+        assert!(state.watch.load(Ordering::SeqCst));
+        apply_settings(&state, Settings::default()).unwrap();
+        assert!(!state.watch.load(Ordering::SeqCst));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn with_shortcut(s: &str) -> Settings {
+        Settings { clipboard_shortcut: s.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_changed_shortcut_moves_before_the_save() {
+        let (dir, state) = temp_state("swap");
+        *state.shortcut_error.lock().unwrap() = Some("old error".into());
+        let keys = FakeKeys::holding(&["Ctrl+Alt+C"]);
+        save_with_shortcut(&keys, &state, with_shortcut("Ctrl+Shift+T")).unwrap();
+        assert!(keys.has("Ctrl+Shift+T") && !keys.has("Ctrl+Alt+C"));
+        assert_eq!(*state.shortcut_error.lock().unwrap(), None);
+        assert_eq!(translator_core::load_settings(&dir.join("settings.json")).clipboard_shortcut, "Ctrl+Shift+T");
+        // Unchanged: the shortcut is left alone.
+        let untouched = FakeKeys::default();
+        save_with_shortcut(&untouched, &state, with_shortcut("Ctrl+Shift+T")).unwrap();
+        assert!(untouched.registered.borrow().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_taken_shortcut_refuses_the_save() {
+        let (dir, state) = temp_state("taken");
+        let keys = FakeKeys::holding(&["Ctrl+Alt+C"]).taking("Ctrl+Shift+T");
+        assert_eq!(
+            save_with_shortcut(&keys, &state, with_shortcut("Ctrl+Shift+T")).unwrap_err(),
+            "Can't use Ctrl+Shift+T: another app may already use it"
+        );
+        assert!(keys.has("Ctrl+Alt+C") && !keys.has("Ctrl+Shift+T"));
+        assert!(!dir.join("settings.json").exists());
+        assert_eq!(state.settings.lock().unwrap().clipboard_shortcut, "Ctrl+Alt+C");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_invalid_shortcut_refuses_the_save_and_keeps_the_old_one() {
+        let (dir, state) = temp_state("invalid");
+        let keys = FakeKeys::holding(&["Ctrl+Alt+C"]);
+        assert_eq!(
+            save_with_shortcut(&keys, &state, with_shortcut("Ctrl+Nope")).unwrap_err(),
+            "\"Ctrl+Nope\" isn't a valid shortcut"
+        );
+        assert_eq!(
+            save_with_shortcut(&keys, &state, with_shortcut(&"A".repeat(51))).unwrap_err(),
+            "Shortcut must be at most 50 characters with no control characters"
+        );
+        assert!(keys.has("Ctrl+Alt+C"));
+        assert!(!dir.join("settings.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_save_puts_the_old_shortcut_back() {
+        let (dir, mut state) = temp_state("save-fails");
+        // The settings "file" is a directory: the write fails, after the swap.
+        std::fs::create_dir_all(&dir).unwrap();
+        state.settings_path = dir.clone();
+        let keys = FakeKeys::holding(&["Ctrl+Alt+C"]);
+        assert!(save_with_shortcut(&keys, &state, with_shortcut("Ctrl+Shift+T")).is_err());
+        assert!(keys.has("Ctrl+Alt+C") && !keys.has("Ctrl+Shift+T"));
+        assert_eq!(state.settings.lock().unwrap().clipboard_shortcut, "Ctrl+Alt+C");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_file(dir.with_extension("tmp"));
+    }
+
+    #[test]
+    fn a_failed_save_does_not_grab_an_old_shortcut_that_was_never_registered() {
+        let (dir, mut state) = temp_state("save-fails-unregistered");
+        std::fs::create_dir_all(&dir).unwrap();
+        state.settings_path = dir.clone();
+        // Startup could not register Ctrl+Alt+C.
+        let keys = FakeKeys::default();
+        assert!(save_with_shortcut(&keys, &state, with_shortcut("Ctrl+Shift+T")).is_err());
+        assert!(keys.registered.borrow().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_file(dir.with_extension("tmp"));
     }
 
     #[test]

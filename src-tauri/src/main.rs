@@ -1,12 +1,14 @@
 // No console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clipboard;
 mod commands;
 mod keyring_store;
 
 use std::sync::Arc;
 
 use tauri::Manager;
+use tauri_plugin_global_shortcut::ShortcutState;
 use tauri_plugin_window_state::StateFlags;
 
 fn main() {
@@ -19,10 +21,22 @@ fn main() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        // The only global shortcut is the clipboard toggle, registered in `clipboard::init`.
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        clipboard::toggle_from_shortcut(app);
+                    }
+                })
+                .build(),
+        )
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let secrets = keyring_store::platform_secrets(&config_dir)?;
             app.manage(commands::AppState::new(config_dir, Arc::new(secrets)));
+            clipboard::init(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -37,6 +51,7 @@ fn main() {
             commands::translate,
             commands::cancel,
             commands::set_last_engine,
+            commands::set_clipboard_watch,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Translator");

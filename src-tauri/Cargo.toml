@@ -13,6 +13,8 @@ tauri = { version = "2.13", features = [] }
 tauri-plugin-clipboard-manager = "2.5"
 tauri-plugin-window-state = "2.5"
 tauri-plugin-opener = "2.7"
+tauri-plugin-global-shortcut = "2.4"
+tauri-plugin-notification = "2.8"
 serde = { version = "1", features = ["derive"] }
 futures = "0.3"
 reqwest = { version = "0.13", default-features = false }
@@ -20,8 +22,13 @@ keyring-core = "1.1"
 # System font families for Settings › Appearance (pure Rust; reads the Windows font folders).
 fontdb = { version = "0.24", default-features = false, features = ["fs", "memmap"] }
 
+[dev-dependencies]
+serde_json = "1"
+
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { version = "1.1", default-features = false }
+# WM_CLIPBOARDUPDATE listener for "Translate copied text"; already in the lock through arboard.
+clipboard-win = { version = "5.5", features = ["monitor"] }
 
 [target.'cfg(not(windows))'.dependencies]
 keyring-core = { version = "1.1", features = ["sample"] }
