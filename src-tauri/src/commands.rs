@@ -555,7 +555,7 @@ mod tests {
         assert_eq!(json["shortcut_error"], serde_json::Value::Null);
         assert_eq!(json["clipboard_shortcut"], "Ctrl+Alt+T");
 
-        let msg = "Can't use Ctrl+Alt+C: another app may already use it";
+        let msg = "Can't use Ctrl+Alt+T: another app may already use it";
         *state.shortcut_error.lock().unwrap() = Some(msg.into());
         let dto = settings_dto(&state);
         assert_eq!(serde_json::to_value(&dto).unwrap()["shortcut_error"], msg);
@@ -584,9 +584,9 @@ mod tests {
     fn a_changed_shortcut_is_moved_saved_and_clears_the_error() {
         let (dir, state) = temp_state("swap");
         *state.shortcut_error.lock().unwrap() = Some("old error".into());
-        let keys = FakeKeys::holding(&["Ctrl+Alt+C"]);
+        let keys = FakeKeys::holding(&["Ctrl+Alt+T"]);
         save_with_shortcut(&keys, &state, with_shortcut("Ctrl+Shift+T")).unwrap();
-        assert!(keys.has("Ctrl+Shift+T") && !keys.has("Ctrl+Alt+C"));
+        assert!(keys.has("Ctrl+Shift+T") && !keys.has("Ctrl+Alt+T"));
         assert_eq!(*state.shortcut_error.lock().unwrap(), None);
         assert_eq!(translator_core::load_settings(&dir.join("settings.json")).clipboard_shortcut, "Ctrl+Shift+T");
         // Unchanged: the shortcut is left alone.
@@ -599,17 +599,17 @@ mod tests {
     #[test]
     fn saving_retries_a_shortcut_that_failed_at_startup() {
         let (dir, state) = temp_state("retry");
-        let msg = "Can't use Ctrl+Alt+C: another app may already use it";
+        let msg = "Can't use Ctrl+Alt+T: another app may already use it";
         *state.shortcut_error.lock().unwrap() = Some(msg.into());
         // Still taken: the same shortcut is refused again and nothing is saved.
-        let taken = FakeKeys::default().taking("Ctrl+Alt+C");
+        let taken = FakeKeys::default().taking("Ctrl+Alt+T");
         assert_eq!(save_with_shortcut(&taken, &state, Settings::default()).unwrap_err(), msg);
         assert_eq!(state.shortcut_error.lock().unwrap().as_deref(), Some(msg));
         assert!(!dir.join("settings.json").exists());
         // The other app let it go: the same shortcut registers, the save goes through.
         let free = FakeKeys::default();
         save_with_shortcut(&free, &state, Settings::default()).unwrap();
-        assert!(free.has("Ctrl+Alt+C"));
+        assert!(free.has("Ctrl+Alt+T"));
         assert_eq!(*state.shortcut_error.lock().unwrap(), None);
         assert!(dir.join("settings.json").exists());
         let _ = std::fs::remove_dir_all(&dir);
@@ -618,21 +618,21 @@ mod tests {
     #[test]
     fn a_taken_shortcut_refuses_the_save() {
         let (dir, state) = temp_state("taken");
-        let keys = FakeKeys::holding(&["Ctrl+Alt+C"]).taking("Ctrl+Shift+T");
+        let keys = FakeKeys::holding(&["Ctrl+Alt+T"]).taking("Ctrl+Shift+T");
         assert_eq!(
             save_with_shortcut(&keys, &state, with_shortcut("Ctrl+Shift+T")).unwrap_err(),
             "Can't use Ctrl+Shift+T: another app may already use it"
         );
-        assert!(keys.has("Ctrl+Alt+C") && !keys.has("Ctrl+Shift+T"));
+        assert!(keys.has("Ctrl+Alt+T") && !keys.has("Ctrl+Shift+T"));
         assert!(!dir.join("settings.json").exists());
-        assert_eq!(state.settings.lock().unwrap().clipboard_shortcut, "Ctrl+Alt+C");
+        assert_eq!(state.settings.lock().unwrap().clipboard_shortcut, "Ctrl+Alt+T");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn an_invalid_shortcut_refuses_the_save_and_keeps_the_old_one() {
         let (dir, state) = temp_state("invalid");
-        let keys = FakeKeys::holding(&["Ctrl+Alt+C"]);
+        let keys = FakeKeys::holding(&["Ctrl+Alt+T"]);
         assert_eq!(
             save_with_shortcut(&keys, &state, with_shortcut("Ctrl+Nope")).unwrap_err(),
             "\"Ctrl+Nope\" isn't a valid shortcut"
@@ -641,7 +641,7 @@ mod tests {
             save_with_shortcut(&keys, &state, with_shortcut(&"A".repeat(51))).unwrap_err(),
             "Shortcut must be at most 50 characters with no control characters"
         );
-        assert!(keys.has("Ctrl+Alt+C"));
+        assert!(keys.has("Ctrl+Alt+T"));
         assert!(!dir.join("settings.json").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -652,10 +652,10 @@ mod tests {
         // The settings "file" is a directory: the write fails, after the swap.
         std::fs::create_dir_all(&dir).unwrap();
         state.settings_path = dir.clone();
-        let keys = FakeKeys::holding(&["Ctrl+Alt+C"]);
+        let keys = FakeKeys::holding(&["Ctrl+Alt+T"]);
         assert!(save_with_shortcut(&keys, &state, with_shortcut("Ctrl+Shift+T")).is_err());
-        assert!(keys.has("Ctrl+Alt+C") && !keys.has("Ctrl+Shift+T"));
-        assert_eq!(state.settings.lock().unwrap().clipboard_shortcut, "Ctrl+Alt+C");
+        assert!(keys.has("Ctrl+Alt+T") && !keys.has("Ctrl+Shift+T"));
+        assert_eq!(state.settings.lock().unwrap().clipboard_shortcut, "Ctrl+Alt+T");
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_file(dir.with_extension("tmp"));
     }
@@ -665,7 +665,7 @@ mod tests {
         let (dir, mut state) = temp_state("save-fails-unregistered");
         std::fs::create_dir_all(&dir).unwrap();
         state.settings_path = dir.clone();
-        // Startup could not register Ctrl+Alt+C.
+        // Startup could not register Ctrl+Alt+T.
         let keys = FakeKeys::default();
         assert!(save_with_shortcut(&keys, &state, with_shortcut("Ctrl+Shift+T")).is_err());
         assert!(keys.registered.borrow().is_empty());
