@@ -227,7 +227,7 @@ fn old_settings_without_new_fields_load() {
     let mut v = serde_json::to_value(Settings::default()).unwrap();
     let obj = v.as_object_mut().unwrap();
     // Later tasks add their fields here.
-    let new_fields: &[&str] = &["proxy_url", "auto_copy", "theme_mode", "accent", "ui_font", "code_font", "font_size", "layout"];
+    let new_fields: &[&str] = &["proxy_url", "auto_copy", "theme_mode", "accent", "ui_font", "code_font", "font_size", "layout", "clipboard_watch", "clipboard_shortcut"];
     for field in new_fields {
         assert!(obj.remove(*field).is_some(), "{field} is not serialized");
     }
@@ -243,6 +243,8 @@ fn old_settings_without_new_fields_load() {
     assert_eq!(s.code_font, "");
     assert_eq!(s.font_size, 15);
     assert_eq!(s.layout, "stacked");
+    assert!(!s.clipboard_watch);
+    assert_eq!(s.clipboard_shortcut, "Ctrl+Alt+C");
     assert!(!dir.path().join("settings.json.bad").exists());
 }
 
@@ -377,4 +379,22 @@ fn layout_defaults_to_stacked_and_validates() {
         let e = Settings { layout: l.into(), ..Default::default() }.validate().unwrap_err();
         assert_eq!(e.to_string(), "Layout must be stacked or side", "{l}");
     }
+}
+
+#[test]
+fn clipboard_defaults() {
+    let d = Settings::default();
+    assert!(!d.clipboard_watch);
+    assert_eq!(d.clipboard_shortcut, "Ctrl+Alt+C");
+}
+
+#[test]
+fn clipboard_shortcut_validation() {
+    let with = |s: &str| Settings { clipboard_shortcut: s.into(), ..Default::default() }.validate();
+    assert_eq!(with(""), Ok(()));
+    assert_eq!(with(&"a".repeat(50)), Ok(()));
+    let e = with(&"a".repeat(51)).unwrap_err();
+    assert_eq!(e, SettingsError::InvalidShortcut);
+    assert_eq!(e.to_string(), "Shortcut must be at most 50 characters with no control characters");
+    assert_eq!(with("Ctrl+\nC"), Err(SettingsError::InvalidShortcut));
 }

@@ -59,6 +59,12 @@ pub struct Settings {
     /// `"stacked"` (input over output) or `"side"` (input left, output right).
     #[serde(default = "default_layout")]
     pub layout: String,
+    /// Translate text as it is copied.
+    #[serde(default)]
+    pub clipboard_watch: bool,
+    /// Global shortcut that translates the clipboard; empty means none.
+    #[serde(default = "default_clipboard_shortcut")]
+    pub clipboard_shortcut: String,
 }
 
 impl std::fmt::Debug for Settings {
@@ -83,6 +89,8 @@ impl std::fmt::Debug for Settings {
             code_font,
             font_size,
             layout,
+            clipboard_watch,
+            clipboard_shortcut,
         } = self;
         f.debug_struct("Settings")
             .field("version", version)
@@ -103,6 +111,8 @@ impl std::fmt::Debug for Settings {
             .field("code_font", code_font)
             .field("font_size", font_size)
             .field("layout", layout)
+            .field("clipboard_watch", clipboard_watch)
+            .field("clipboard_shortcut", clipboard_shortcut)
             .finish()
     }
 }
@@ -133,6 +143,8 @@ pub enum SettingsError {
     InvalidLayout,
     #[error("Font name contains characters that aren't allowed")]
     InvalidFontName,
+    #[error("Shortcut must be at most 50 characters with no control characters")]
+    InvalidShortcut,
     #[error("Could not write settings: {0}")]
     Io(String),
 }
@@ -157,6 +169,10 @@ fn default_accent() -> String {
 
 fn default_layout() -> String {
     "stacked".into()
+}
+
+fn default_clipboard_shortcut() -> String {
+    "Ctrl+Alt+C".into()
 }
 
 fn default_font_size() -> u32 {
@@ -205,6 +221,8 @@ impl Default for Settings {
             code_font: String::new(),
             font_size: default_font_size(),
             layout: default_layout(),
+            clipboard_watch: false,
+            clipboard_shortcut: default_clipboard_shortcut(),
         }
     }
 }
@@ -248,6 +266,9 @@ impl Settings {
         }
         if ![&self.ui_font, &self.code_font].iter().all(|f| is_valid_font_name(f)) {
             return Err(SettingsError::InvalidFontName);
+        }
+        if self.clipboard_shortcut.chars().count() > 50 || self.clipboard_shortcut.chars().any(char::is_control) {
+            return Err(SettingsError::InvalidShortcut);
         }
         for p in &self.openai_profiles {
             if [&p.name, &p.base_url, &p.model].iter().any(|f| f.trim().is_empty()) {

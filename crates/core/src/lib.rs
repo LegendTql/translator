@@ -1,3 +1,4 @@
+pub mod clip;
 pub mod detect;
 pub mod engine;
 pub mod jobs;
@@ -12,6 +13,7 @@ pub mod settings;
 pub use lang::{supported_sources, supported_targets, SourceLang, TargetLang};
 pub use settings::{load as load_settings, save as save_settings, OpenAiProfile, Rule, Settings, SettingsError};
 pub use resolve::{resolve_target, SourceChoice};
+pub use clip::clip_candidate;
 pub use detect::{Detection, Detector};
 pub use engine::{
     check_input, http_client, ClaudeEngine, DeeplEngine, GoogleEngine, GoogleFreeEngine, MtTranslator, OpenAiEngine, map_http_status, map_reqwest_error, sse_events, system_prompt, Chunk,
