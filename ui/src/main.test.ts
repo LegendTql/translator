@@ -907,4 +907,25 @@ describe("history page", () => {
     await flush();
     expect(document.querySelector(".history-panel")).toBeNull();
   });
+
+  it("only one page is open: the other header button does nothing while one is open", async () => {
+    const esc = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    byId("history").click();
+    await flush();
+    byId("settings").click();
+    await flush();
+    expect(document.querySelectorAll(".overlay")).toHaveLength(1);
+    expect(document.querySelector(".history-panel")).not.toBeNull();
+    esc();
+    await flush();
+    byId("settings").click();
+    await flush();
+    expect(document.querySelector(".settings-panel")).not.toBeNull();
+    byId("history").click();
+    await flush();
+    expect(document.querySelectorAll(".overlay")).toHaveLength(1);
+    esc();
+    await flush();
+    expect(document.querySelectorAll(".overlay")).toHaveLength(0);
+  });
 });

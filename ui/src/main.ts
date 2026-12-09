@@ -371,15 +371,19 @@ function flashCopied(button: HTMLButtonElement): void {
   copiedTimers.set(button, setTimeout(() => (button.textContent = button.dataset.label ?? ""), 1000));
 }
 
-const settings = () =>
-  openSettings({ onSaved: refreshEngines })
+const settings = () => {
+  if (pageOpen()) return Promise.resolve();
+  return openSettings({ onSaved: refreshEngines })
     .catch((err) => console.error("settings failed:", err))
     .finally(() => el.input.focus());
+};
 
-const history = () =>
-  openHistory({ onOpen: restoreEntry })
+const history = () => {
+  if (pageOpen()) return Promise.resolve();
+  return openHistory({ onOpen: restoreEntry })
     .catch((err) => console.error("history failed:", err))
     .finally(() => el.input.focus());
+};
 
 /** Only one page (Settings, History) is open at a time; the main window's shortcuts rest while it is. */
 const pageOpen = (): boolean => isSettingsOpen() || isHistoryOpen();
