@@ -441,22 +441,23 @@ pub fn set_last_engine(state: State<'_, AppState>, engine: String) {
     }
 }
 
-#[tauri::command]
+/// The history commands run off the main thread: saving rewrites the whole file, which is slow for a big history.
+#[tauri::command(async)]
 pub fn history_list(state: State<'_, AppState>) -> Vec<HistoryEntry> {
     state.history.lock().unwrap().entries().to_vec()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn history_save(state: State<'_, AppState>, entry: NewEntry) -> Result<HistoryEntry, String> {
     save_history_entry(&state, entry)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn history_star(state: State<'_, AppState>, id: String, starred: bool) -> Result<(), String> {
     star_history_entry(&state, &id, starred)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn history_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
     delete_history_entry(&state, &id)
 }
