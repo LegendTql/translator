@@ -15,7 +15,7 @@ use translator_core::settings::is_valid_font_name;
 use translator_core::{
     http_client, load_settings, resolve_target, supported_sources, supported_targets, ClaudeEngine,
     DeeplEngine, Detection, Detector, EngineId, GoogleEngine, GoogleFreeEngine, Jobs, MtTranslator, OpenAiEngine,
-    SecretStore, Settings, SourceChoice, TargetLang, TranslateRequest, Translator,
+    History, HistoryEntry, NewEntry, SecretStore, Settings, SourceChoice, TargetLang, TranslateRequest, Translator,
 };
 
 use crate::clipboard::{self, Hotkeys};
@@ -39,6 +39,8 @@ pub struct AppState {
     pub(crate) watch: Arc<AtomicBool>,
     /// Why the clipboard shortcut is not registered, shown in Settings; `None` when it is (or is empty).
     pub(crate) shortcut_error: Mutex<Option<String>>,
+    pub(crate) history_path: PathBuf,
+    pub(crate) history: Mutex<History>,
 }
 
 impl AppState {
@@ -46,6 +48,8 @@ impl AppState {
     pub fn new(config_dir: PathBuf, secrets: Arc<dyn SecretStore>) -> Self {
         let settings_path = config_dir.join("settings.json");
         let settings = load_settings(&settings_path);
+        let history_path = config_dir.join("history.json");
+        let history = History::load(&history_path);
         let detector = Detector::new(&settings.recognized_languages());
         let watch = Arc::new(AtomicBool::new(settings.clipboard_watch));
         Self {
@@ -57,6 +61,8 @@ impl AppState {
             connect: Route::client,
             watch,
             shortcut_error: Mutex::new(None),
+            history_path,
+            history: Mutex::new(history),
         }
     }
 
@@ -435,6 +441,62 @@ pub fn set_last_engine(state: State<'_, AppState>, engine: String) {
     }
 }
 
+#[tauri::command]
+pub fn history_list(state: State<'_, AppState>) -> Vec<HistoryEntry> {
+    state.history.lock().unwrap().entries().to_vec()
+}
+
+#[tauri::command]
+pub fn history_save(state: State<'_, AppState>, entry: NewEntry) -> Result<HistoryEntry, String> {
+    save_history_entry(&state, entry)
+}
+
+#[tauri::command]
+pub fn history_star(state: State<'_, AppState>, id: String, starred: bool) -> Result<(), String> {
+    star_history_entry(&state, &id, starred)
+}
+
+#[tauri::command]
+pub fn history_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    delete_history_entry(&state, &id)
+}
+
+/// Applies `change` to a copy of the history and writes it; memory is replaced only after the
+/// write succeeds, so a failed write leaves the history unchanged.
+fn change_history<T>(state: &AppState, change: impl FnOnce(&mut History) -> Result<T, String>) -> Result<T, String> {
+    let mut guard = state.history.lock().unwrap();
+    let mut next = guard.clone();
+    let out = change(&mut next)?;
+    next.save(&state.history_path).map_err(|e| e.to_string())?;
+    *guard = next;
+    Ok(out)
+}
+
+fn save_history_entry(state: &AppState, entry: NewEntry) -> Result<HistoryEntry, String> {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    change_history(state, |h| h.add(entry, now_ms).map_err(|e| e.to_string()))
+}
+
+fn star_history_entry(state: &AppState, id: &str, starred: bool) -> Result<(), String> {
+    change_history(state, |h| {
+        if h.set_starred(id, starred) { Ok(()) } else { Err("That history entry no longer exists".into()) }
+    })
+}
+
+fn delete_history_entry(state: &AppState, id: &str) -> Result<(), String> {
+    let mut guard = state.history.lock().unwrap();
+    let mut next = guard.clone();
+    if !next.delete(id) {
+        return Ok(());
+    }
+    next.save(&state.history_path).map_err(|e| e.to_string())?;
+    *guard = next;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -564,6 +626,61 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let state = AppState::new(dir.clone(), Arc::new(MemorySecrets::default()));
         (dir, state)
+    }
+
+    fn new_entry(text: &str) -> NewEntry {
+        NewEntry {
+            source_text: text.into(),
+            output: "out".into(),
+            source: "en".into(),
+            target: "zh-Hans".into(),
+            engine: "google-free".into(),
+        }
+    }
+
+    #[test]
+    fn history_save_writes_file_and_list_returns_it() {
+        let (dir, state) = temp_state("history-save");
+        let saved = save_history_entry(&state, new_entry("hello")).unwrap();
+        assert_eq!(state.history.lock().unwrap().entries(), [saved.clone()]);
+        let on_disk = History::load(&dir.join("history.json"));
+        assert_eq!(on_disk.entries(), [saved]);
+        assert!(save_history_entry(&state, new_entry("  ")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn history_star_unknown_id_errors() {
+        let (dir, state) = temp_state("history-star");
+        assert_eq!(
+            star_history_entry(&state, "nope", true).unwrap_err(),
+            "That history entry no longer exists"
+        );
+        let saved = save_history_entry(&state, new_entry("hello")).unwrap();
+        star_history_entry(&state, &saved.id, true).unwrap();
+        assert!(History::load(&dir.join("history.json")).entries()[0].starred);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn history_delete_unknown_id_is_ok() {
+        let (dir, state) = temp_state("history-delete");
+        let saved = save_history_entry(&state, new_entry("hello")).unwrap();
+        delete_history_entry(&state, "nope").unwrap();
+        assert_eq!(state.history.lock().unwrap().entries().len(), 1);
+        delete_history_entry(&state, &saved.id).unwrap();
+        assert!(state.history.lock().unwrap().entries().is_empty());
+        assert!(History::load(&dir.join("history.json")).entries().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn history_loaded_from_config_dir_on_new() {
+        let (dir, state) = temp_state("history-load");
+        save_history_entry(&state, new_entry("hello")).unwrap();
+        let again = AppState::new(dir.clone(), Arc::new(MemorySecrets::default()));
+        assert_eq!(again.history.lock().unwrap().entries().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

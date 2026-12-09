@@ -52,6 +52,10 @@ fn main() {
             commands::cancel,
             commands::set_last_engine,
             commands::set_clipboard_watch,
+            commands::history_list,
+            commands::history_save,
+            commands::history_star,
+            commands::history_delete,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Translator");
