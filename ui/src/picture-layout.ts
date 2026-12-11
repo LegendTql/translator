@@ -50,14 +50,29 @@ function wrap(text: string, width: number, px: number, measure: (t: string, px: 
   return out;
 }
 
-export function fitText(
-  text: string, rect: PicRect, measure: (text: string, px: number) => number, minPx = MIN_FONT_PX,
-): { px: number; lines: string[]; rect: PicRect } {
-  const est = Math.max(1, text.split("\n").length);
-  for (let px = Math.floor((0.8 * rect.h) / est); px >= minPx; px--) {
+/** Largest size (and its lines) at which `text` fits `rect`, starting at most from `startPx`; null below `minPx`. */
+function fitFrom(
+  text: string, rect: PicRect, measure: (text: string, px: number) => number, minPx: number, startPx: number,
+): { px: number; lines: string[] } | null {
+  for (let px = Math.floor(startPx); px >= minPx; px--) {
     const lines = wrap(text, rect.w, px, measure);
-    if (lines.length * px * LINE_HEIGHT <= rect.h) return { px, lines, rect };
+    if (lines.length * px * LINE_HEIGHT <= rect.h) return { px, lines };
   }
+  return null;
+}
+
+/**
+ * With `sourceText` (the original paragraph), the size is capped at what the original itself fits at in `rect`,
+ * so a short translation of a multi-line paragraph is not painted far larger than the original.
+ */
+export function fitText(
+  text: string, rect: PicRect, measure: (text: string, px: number) => number, minPx = MIN_FONT_PX, sourceText?: string,
+): { px: number; lines: string[]; rect: PicRect } {
+  const start = (t: string) => (0.8 * rect.h) / Math.max(1, t.split("\n").length);
+  let cap = start(text);
+  if (sourceText !== undefined) cap = Math.min(cap, fitFrom(sourceText, rect, measure, minPx, start(sourceText))?.px ?? minPx);
+  const fit = fitFrom(text, rect, measure, minPx, cap);
+  if (fit) return { ...fit, rect };
   const lines = wrap(text, rect.w, minPx, measure);
   return { px: minPx, lines, rect: { ...rect, h: Math.max(rect.h, lines.length * minPx * LINE_HEIGHT) } };
 }
@@ -89,7 +104,7 @@ export function textColor(bg: [number, number, number]): "#000" | "#fff" {
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
   };
   const lum = 0.2126 * lin(bg[0]) + 0.7152 * lin(bg[1]) + 0.0722 * lin(bg[2]);
-  return lum > 0.5 ? "#000" : "#fff";
+  return lum > 0.179 ? "#000" : "#fff";
 }
 
 /** History and Copy strings: an unpainted paragraph (null) contributes its original text. */

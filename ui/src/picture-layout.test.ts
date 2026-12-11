@@ -64,6 +64,14 @@ describe("fitText", () => {
     expect(r.rect.y).toBe(0);
     expect(r.rect.h).toBeCloseTo(r.lines.length * MIN_FONT_PX * 1.25);
   });
+  it("caps the size at what the original text fits at", () => {
+    const rect = { x: 0, y: 0, w: 100, h: 60 };
+    const src = "hello world hello world hello world";
+    expect(fitText("hi", rect, measure).px).toBe(48);
+    const r = fitText("hi", rect, measure, MIN_FONT_PX, src);
+    expect(r.px).toBeLessThanOrEqual(16);
+    expect(r.px).toBeGreaterThanOrEqual(15);
+  });
   it("wraps CJK at any character", () => {
     const r = fitText("你好世界你好世界", { x: 0, y: 0, w: 40, h: 60 }, measure);
     expect(r.lines.length).toBeGreaterThan(1);
@@ -94,6 +102,8 @@ describe("textColor", () => {
   it("picks by luminance", () => {
     expect(textColor([0, 0, 0])).toBe("#fff");
     expect(textColor([255, 255, 255])).toBe("#000");
+    expect(textColor([170, 170, 170])).toBe("#000");
+    expect(textColor([100, 100, 100])).toBe("#fff");
   });
 });
 
