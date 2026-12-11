@@ -237,6 +237,13 @@ mod tests {
                 assert!(all.contains(part), "{name}: {part} in {all:?}");
             }
         }
+        // A tilted picture: Windows turns it straight, so its lines are not interleaved.
+        for name in ["mixed_tilt3.png", "mixed_tilt3@2x.png", "mixed_tilt8.png", "mixed_tilt8@2x.png"] {
+            let all = paragraphs(name).join("\n");
+            for part in ["The receive ring holds the buffers the NIC fills with incoming packets.", "打开 README 文件查看接收环的说明。", "The CPU then hands fresh buffers back to the ring."] {
+                assert!(all.contains(part), "{name}: {part} in {all:?}");
+            }
+        }
         // Windows reads neither 是/否 nor 图/表 alone; the English sentence above them is intact.
         for name in ["short_chinese.png", "short_chinese@2x.png"] {
             assert_eq!(paragraphs(name)[0], "Delete the selected file?", "{name}");

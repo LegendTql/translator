@@ -439,3 +439,57 @@ fn one_stray_ideograph_never_replaces_a_real_english_word() {
         assert_eq!(line_texts(&merge_passes(Some(en), Some(zh))), [format!("打开 README {word}")], "{word}");
     }
 }
+
+#[test]
+fn a_tilted_picture_reads_like_a_straight_one() {
+    // Windows turns the picture straight (TextAngle -2.9 to -8) before it gives the boxes.
+    let mixed = [
+        "The receive ring holds the buffers the NIC fills with incoming packets.",
+        "打开 README 文件查看接收环的说明。",
+        "The CPU then hands fresh buffers back to the ring.",
+    ];
+    for name in ["mixed_tilt3.png", "mixed_tilt3@2x.png", "mixed_tilt8.png", "mixed_tilt8@2x.png"] {
+        assert_eq!(merged_lines(name), mixed, "{name}");
+    }
+}
+
+/// Words on a line that is still tilted by `degrees` after Windows turned the picture (text at
+/// another angle than the rest, such as a turned label): axis-aligned boxes stepping down.
+fn tilted(degrees: f64, y0: f64, h: f64, words: &[(&str, f64, f64)]) -> OcrLine {
+    let slope = degrees.to_radians().tan();
+    OcrLine { words: words.iter().map(|&(t, x, w)| OcrWord { text: t.into(), rect: Rect { x, y: y0 + slope * x, w, h } }).collect() }
+}
+
+fn chinese_row(y0: f64) -> OcrLine {
+    let mut words = vec![("打", 20.0, 20.0), ("开", 42.0, 18.0), ("README", 66.0, 76.0)];
+    for (i, c) in ["文", "件", "查", "看", "接", "收", "环", "的", "说", "明"].iter().enumerate() {
+        words.push((c, 150.0 + 20.0 * i as f64, 18.0));
+    }
+    tilted(8.0, y0, 20.0, &words)
+}
+
+fn english_row(y0: f64) -> OcrLine {
+    let words = [("The", 20.0, 31.0), ("CPU", 56.0, 39.0), ("then", 100.0, 34.0), ("hands", 139.0, 47.0), ("fresh", 191.0, 40.0),
+        ("buffers", 236.0, 57.0), ("back", 298.0, 38.0), ("to", 341.0, 16.0), ("the", 362.0, 24.0), ("ring.", 391.0, 36.0)];
+    tilted(8.0, y0, 16.0, &words)
+}
+
+#[test]
+fn a_tilted_chinese_line_does_not_take_in_the_row_below() {
+    // 8 degrees, lines 30 px apart: the line boxes share over half, the words nothing.
+    let en = vec![tilted(8.0, 10.0, 16.0, &[("README", 66.0, 76.0)]), english_row(38.0)];
+    let zh = vec![chinese_row(8.0)];
+    assert_eq!(
+        line_texts(&merge_passes(Some(en), Some(zh))),
+        ["打开 README 文件查看接收环的说明", "The CPU then hands fresh buffers back to the ring."]
+    );
+}
+
+#[test]
+fn english_words_off_the_chinese_line_are_put_back() {
+    // The English reader ran "README" on into the tilted row below ("then hands").
+    let mut en = tilted(8.0, 10.0, 16.0, &[("README", 66.0, 76.0)]);
+    en.words.extend(english_row(38.0).words.into_iter().filter(|w| w.text == "then" || w.text == "hands"));
+    let zh = vec![chinese_row(8.0)];
+    assert_eq!(line_texts(&merge_passes(Some(vec![en]), Some(zh))), ["打开 README 文件查看接收环的说明", "then hands"]);
+}
