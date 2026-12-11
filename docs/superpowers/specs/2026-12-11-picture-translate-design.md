@@ -46,6 +46,18 @@ engine.
   `<original name>-translated.png`, or `translated.png` for a pasted picture.
 - **Copy text** copies the translations as plain text, one paragraph per block, in reading
   order: top to bottom, then left to right.
+- **Ctrl+Enter** saves the result to History, as for typed text, with the same "Saved to
+  history" toast. It only works once the translation is complete.
+  - The **source** is the recognised text: paragraphs in reading order, separated by blank
+    lines.
+  - The **output** is the translation, in the same order.
+  - The entry also keeps the **engine and target** used. In AI mode, the engine is the AI
+    engine.
+  - The **picture itself is not saved.** Save is for that.
+  - The entry is **marked as coming from a picture**, with a small picture icon in its History
+    row. Opening it shows the text in the normal text view, like any other entry, without
+    translating again.
+  - Saving the same text and target twice updates the one entry, as today.
 - **A status line** shows "Reading…", then "Translating…", then nothing on success. On an
   error it shows the error, with the original picture still visible.
 - **Changing engine or target** (Ctrl+E, the engine and target menus):
@@ -89,7 +101,8 @@ engine.
 ### Privacy and storage
 - **Pictures are never logged.**
 - **Pictures are never written to disk** except by Save.
-- **Pictures are never added to History.**
+- **The picture itself is never stored in History.** Ctrl+Enter stores only its text and
+  translation.
 - **In Windows mode,** only the recognised text leaves the PC, sent to the chosen
   translation engine.
 - **In AI mode,** the picture is sent to the chosen AI engine. Settings states this next to
@@ -112,7 +125,8 @@ engine.
 - **Text translation gets slower or behaves differently** because of this feature.
 - **Paragraphs come out in the wrong order or merged across columns,** so Copy text reads
   as nonsense.
-- **A picture or its text ends up in logs, History or a file** the user didn't save.
+- **A picture or its text ends up in logs, History or a file** without the user pressing
+  Ctrl+Enter or Save.
 
 ## Constraints
 - **Platform:** Windows 10/11, Tauri v2.
@@ -149,6 +163,7 @@ keep on. B is left for later.
 - **Google-style result,** with the image view, controls and Esc exactly as in the diagram.
 - **Both screenshots and photos** must work.
 - **Translation defaults to Google Translate (free);** API engines also work.
+- **Ctrl+Enter keeps the result in History,** as for typed text.
 - **Two reading modes, Windows (free, default) and AI,** both available at the same time
   through a setting.
 - **In AI mode, the AI reads and translates in one step,** seeing the picture while it
@@ -167,7 +182,9 @@ keep on. B is left for later.
   Grouping, layout fitting and colour choice are plain functions with unit tests (vitest with
   a stubbed text measurer, or core tests). The screen and the saved file use the same layout.
 - **What the user sees:**
-  - pictures are never added to History;
+  - Ctrl+Enter saves the text and translation, not the picture. Entries get a "from a
+    picture" marker, a new History field with a serde default, so old `history.json` files
+    still load;
   - Ctrl+E and target changes re-translate without re-reading;
   - Copy image is at full resolution.
 - **Left to the plan:**
