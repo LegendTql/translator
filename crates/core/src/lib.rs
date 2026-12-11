@@ -6,6 +6,7 @@ pub mod jobs;
 pub mod secrets;
 pub mod lang;
 pub mod md;
+pub mod picture;
 pub mod protect;
 pub mod resolve;
 pub mod run;
