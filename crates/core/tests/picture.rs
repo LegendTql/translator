@@ -144,44 +144,6 @@ fn prose(text: &str, x: f64, y: f64) -> OcrLine {
 }
 
 #[test]
-fn merge_keeps_english_where_the_chinese_reader_sprinkles_cjk_into_latin_text() {
-    // What Windows' Chinese reader made of italic serif captions (src-tauri/tests/fixtures/ocr).
-    let en = vec![
-        prose("a. Rx populated with empty buffers. Three packets arrive.", 0.0, 0.0),
-        prose("b. NIC stores the incoming packets in Rx at the head, updating the head and the", 0.0, 30.0),
-        prose("c. CPU re-arms the Rx ring with fresh buffers and processes the packets, notifying", 0.0, 60.0),
-        prose("the NIC about the updated Rx tail.", 0.0, 90.0),
-        prose("Figure 1: PrivRing packet reception using a single private receive ring and", 0.0, 120.0),
-        prose("head", 0.0, 150.0),
-    ];
-    let zh = vec![
-        prose("Rx populated with empty b 可巧，丑 e packets a 了 v 巳", 0.0, 0.0),
-        prose("b NIC stores the incoming packets Rx （丌 the head ， updatmg the head and the", 0.0, 30.0),
-        prose("匚 CPU 一 arn 巧 the Rx 四 with fresh bumers and processes the pac 处 0 notifying", 0.0, 60.0),
-        prose("e NIC about the updated 法", 0.0, 90.0),
-        prose("Figure 1 ： PrivRmg packet recepüon usmg a single private recewe ring and", 0.0, 120.0),
-        prose("龙 head", 0.0, 150.0),
-    ];
-    assert_eq!(merge_passes(Some(en.clone()), Some(zh)), en);
-}
-
-#[test]
-fn merge_a_mixed_chinese_line_still_replaces() {
-    let en = vec![prose("The receive ring holds the buffers.", 0.0, 0.0), prose("README", 0.0, 30.0)];
-    let zh = vec![prose("打开 README 文件查看接收环的说明。", 0.0, 30.0)];
-    assert_eq!(merge_passes(Some(en.clone()), Some(zh.clone())), [en[0].clone(), zh[0].clone()]);
-}
-
-#[test]
-fn merge_drops_stray_cjk_lines_that_overlap_nothing() {
-    let en = vec![prose("Hello world", 0.0, 0.0)];
-    let zh = vec![prose("0 亡", 0.0, 200.0), prose("门", 0.0, 300.0), prose("Rxpopulated withemptybumers. 楠 e packets arrive.", 0.0, 400.0)];
-    assert_eq!(merge_passes(Some(en.clone()), Some(zh.clone())), en);
-    // With no English pass, the Chinese pass is all there is.
-    assert_eq!(merge_passes(None, Some(zh.clone())), zh);
-}
-
-#[test]
 fn a_spaced_label_row_is_split_into_labels() {
     // "b0 … b7" 75 px apart under a caption line, words 20 px wide and 20 px high.
     let caption = prose("b. NIC stores the incoming packets in Rx at the head,", 20.0, 10.0);
@@ -289,4 +251,118 @@ fn chinese_columns_side_by_side_keep_their_lines() {
     let zh = |text: &str, x: f64, y: f64| spaced(&text.chars().map(String::from).collect::<Vec<_>>().join(" "), x, y, 20.0, 20.0, 1.0);
     let ps = group_paragraphs(&[zh("左栏第一行", 10.0, 10.0), zh("右栏第一行", 400.0, 10.0), zh("左栏第二行", 10.0, 34.0), zh("右栏第二行", 400.0, 34.0)]);
     assert_eq!(ps.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["左栏第一行左栏第二行", "右栏第一行右栏第二行"]);
+}
+
+/// A line as `ocr_diagnostic` prints its words: `text[x,y,w,h] …`.
+fn boxes(s: &str) -> OcrLine {
+    let words = s
+        .split_whitespace()
+        .map(|w| {
+            let (text, rest) = w.rsplit_once('[').unwrap();
+            let n: Vec<f64> = rest.trim_end_matches(']').split(',').map(|v| v.parse().unwrap()).collect();
+            OcrWord { text: text.into(), rect: Rect { x: n[0], y: n[1], w: n[2], h: n[3] } }
+        })
+        .collect();
+    OcrLine { words }
+}
+
+/// What Windows' English and Chinese readers returned for a fixture on the CI runner
+/// (tests/data/windows_ocr_words.txt).
+fn runner_reading(name: &str) -> (Vec<OcrLine>, Vec<OcrLine>) {
+    let mut found = None;
+    for l in include_str!("data/windows_ocr_words.txt").lines().filter(|l| !l.starts_with('#')) {
+        if let Some(n) = l.strip_prefix("=== ") {
+            if found.is_some() {
+                break;
+            }
+            if n == name {
+                found = Some((Vec::new(), Vec::new()));
+            }
+            continue;
+        }
+        let Some((en, zh)) = found.as_mut() else { continue };
+        match l.split_once(' ') {
+            Some(("en", words)) => en.push(boxes(words)),
+            Some(("zh", words)) => zh.push(boxes(words)),
+            _ => panic!("{l}"),
+        }
+    }
+    found.unwrap_or_else(|| panic!("no reading of {name}"))
+}
+
+/// The merged lines' text, top to bottom.
+fn merged_lines(name: &str) -> Vec<String> {
+    let (en, zh) = runner_reading(name);
+    let mut lines = merge_passes(Some(en), Some(zh));
+    lines.sort_by(|a, b| a.words[0].rect.y.total_cmp(&b.words[0].rect.y));
+    lines.iter().map(|l| join_words(&l.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>())).collect()
+}
+
+fn merged_paragraphs(name: &str) -> Vec<String> {
+    let (en, zh) = runner_reading(name);
+    group_paragraphs(&merge_passes(Some(en), Some(zh))).into_iter().map(|p| p.text).collect()
+}
+
+#[test]
+fn merge_keeps_english_where_the_chinese_reader_sprinkles_cjk_into_latin_text() {
+    // "Rx （丌 the head", "可巧，丑", "e NIC about the updated 法", "龙 head", "PrivRmg … ："
+    let names = [
+        "italic_captions.png", "italic_captions@2x.png", "italic_captions_small.png", "italic_captions_small@2x.png",
+        "upright_caption.png", "upright_caption@2x.png", "labels.png", "labels@2x.png",
+        "label_row.png", "label_row@2x.png", "label_row_sub.png", "label_row_sub@2x.png",
+    ];
+    for name in names {
+        let (en, zh) = runner_reading(name);
+        assert_eq!(merge_passes(Some(en.clone()), Some(zh)), en, "{name}");
+    }
+}
+
+#[test]
+fn merge_keeps_chinese_and_english_words_of_mixed_lines() {
+    let mixed = [
+        "The receive ring holds the buffers the NIC fills with incoming packets.",
+        "打开 README 文件查看接收环的说明。",
+        "The CPU then hands fresh buffers back to the ring.",
+    ];
+    assert_eq!(merged_paragraphs("mixed.png"), mixed);
+    assert_eq!(merged_paragraphs("mixed@2x.png"), mixed);
+    // The English reader's words for Latin text ("3.12", not the Chinese reader's "3 彐 2"), the
+    // Chinese reader's for Chinese ("识别", not "iR%lJ"). At 1x the English reader read "README-.md".
+    // (Lines 40 px apart, so not one paragraph each.)
+    assert_eq!(
+        merged_lines("mixed_lines.png"),
+        ["请阅读 README-.md", "安装 Python 3.12", "在 src-tauri/src/ocr.rs 中修改 merge_passes 函数", "使用 Windows OCR 识别 English text"]
+    );
+    assert_eq!(
+        merged_lines("mixed_lines@2x.png"),
+        ["请阅读 README.md", "安装 python 3.12", "在 src-tauri/src/ocr.rs 中修改 merge_passes 函数", "使用 Windows OCR 识别 English text"]
+    );
+    let chinese = ["网卡把收到的数据包存入接收环的头部，并相应地更新头指针和完成环。处理器随后用新的缓冲区重新填充接收环。"];
+    assert_eq!(merged_paragraphs("chinese.png"), chinese);
+    assert_eq!(merged_paragraphs("chinese@2x.png"), chinese);
+}
+
+#[test]
+fn merge_on_short_chinese_labels() {
+    // Windows reads neither 是/否 nor 图/表 on their own; the buttons' boxes come back as 国 and 口.
+    assert_eq!(merged_paragraphs("short_chinese.png"), ["Delete the selected file?", "国", "口", "5+"]);
+    assert_eq!(merged_paragraphs("short_chinese@2x.png"), ["Delete the selected file?", "50"]);
+}
+
+#[test]
+fn merge_adds_a_line_the_english_pass_missed_when_it_has_chinese() {
+    // One character is enough ("是", "图"); Latin text the English reader did not see is not added.
+    let en = vec![prose("Hello world", 0.0, 0.0)];
+    let zh = vec![prose("是", 0.0, 200.0), prose("5个", 100.0, 200.0), prose("0 亡", 0.0, 300.0), prose("He11o", 0.0, 400.0)];
+    assert_eq!(merge_passes(Some(en.clone()), Some(zh.clone())), [en[0].clone(), zh[0].clone(), zh[1].clone(), zh[2].clone()]);
+    // With no English pass, the Chinese pass is all there is.
+    assert_eq!(merge_passes(None, Some(zh.clone())), zh);
+}
+
+#[test]
+fn merge_one_stray_character_over_english_loses() {
+    // "龙 head": the arrow before "head" read as 龙 (labels.png).
+    let en = vec![boxes("head[420,204,39,14]")];
+    let zh = vec![boxes("龙[400,204,15,17] head[421,204,38,14]")];
+    assert_eq!(merge_passes(Some(en.clone()), Some(zh)), en);
 }

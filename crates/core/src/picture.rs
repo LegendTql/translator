@@ -214,19 +214,57 @@ fn overlaps(a: &Rect, b: &Rect) -> bool {
     inter > 0.0 && inter >= 0.5 * (a.w * a.h).min(b.w * b.h)
 }
 
-/// Chinese text, not Latin text the Chinese reader sprinkled with stray ideographs (it reads
-/// italic English as "Rx 0 亡 the head"): at least two Han characters, making up at least
-/// `MIN_HAN_SHARE` of the characters other than spaces.
-fn mostly_chinese(line: &OcrLine) -> bool {
-    let chars = line.words.iter().flat_map(|w| w.text.chars()).filter(|c| !c.is_whitespace());
-    let (han, all) = chars.fold((0usize, 0usize), |(h, a), c| (h + usize::from(is_han(c)), a + 1));
-    han >= 2 && han as f64 >= MIN_HAN_SHARE * all as f64
+fn han_count(text: &str) -> usize {
+    text.chars().filter(|&c| is_han(c)).count()
+}
+
+/// Whether a Chinese-pass line reads Chinese, rather than Latin text the Chinese reader
+/// sprinkled with stray ideographs (it reads italic English as "Rx （丌 the head").
+///
+/// On Windows, stray ideographs sit over words the English reader read, while real Chinese sits
+/// where it read nothing (or Latin garbage such as "iR%lJ" over 识别): every stray line seen
+/// had no Han character outside the English words, "龙 head" (an arrow) one, and every real
+/// line two or more. So: at least two Han characters in words over no English word, or a line
+/// mostly in Han (`MIN_HAN_SHARE`, for Chinese the English reader covered with garbage). A
+/// line over no English line is the only reading there, and one Han character is enough ("是").
+fn reads_chinese(line: &OcrLine, english_words: &[Rect], over_english: bool) -> bool {
+    let han = line.words.iter().map(|w| han_count(&w.text)).sum::<usize>();
+    if han == 0 || !over_english {
+        return han > 0;
+    }
+    let free = line
+        .words
+        .iter()
+        .filter(|w| !english_words.iter().any(|e| overlaps(e, &w.rect)))
+        .map(|w| han_count(&w.text))
+        .sum::<usize>();
+    let chars = line.words.iter().flat_map(|w| w.text.chars()).filter(|c| !c.is_whitespace()).count();
+    free >= 2 || (han >= 2 && han as f64 >= MIN_HAN_SHARE * chars as f64)
 }
 
 const MIN_HAN_SHARE: f64 = 0.3;
 
-/// The English pass, with each mostly Chinese line of the Chinese pass in place of the
-/// English-pass lines it overlaps (or added when it overlaps none). With one pass, that pass.
+/// A Chinese-pass line combined with the English words it covers: the English reader's word
+/// wherever the Chinese reader read Latin there ("3.12", not "3 彐 2"), the Chinese reader's
+/// words wherever they are all Chinese ("识别", not "iR%lJ").
+fn combine(chinese: OcrLine, english: Vec<OcrWord>) -> OcrLine {
+    let all_cjk = |w: &OcrWord| w.text.chars().all(is_cjk);
+    let english: Vec<OcrWord> = english
+        .into_iter()
+        .filter(|e| {
+            let mut under = chinese.words.iter().filter(|z| overlaps(&z.rect, &e.rect)).peekable();
+            under.peek().is_none() || !under.all(all_cjk)
+        })
+        .collect();
+    let mut words: Vec<OcrWord> = chinese.words.into_iter().filter(|z| !english.iter().any(|e| overlaps(&e.rect, &z.rect))).collect();
+    words.extend(english);
+    words.sort_by(|a, b| a.rect.x.total_cmp(&b.rect.x));
+    OcrLine { words }
+}
+
+/// The English pass, with each Chinese-pass line that reads Chinese (`reads_chinese`) combined
+/// with the English lines it overlaps in their place (`combine`), or added when it overlaps
+/// none. With one pass, that pass.
 pub fn merge_passes(english: Option<Vec<OcrLine>>, chinese: Option<Vec<OcrLine>>) -> Vec<OcrLine> {
     let (english, chinese) = match (english, chinese) {
         (Some(e), Some(c)) => (e, c),
@@ -235,12 +273,18 @@ pub fn merge_passes(english: Option<Vec<OcrLine>>, chinese: Option<Vec<OcrLine>>
         (None, None) => return Vec::new(),
     };
     let rect = |l: &OcrLine| to_line(&l.words).map(|l| l.rect);
+    let english_words: Vec<Rect> = english.iter().flat_map(|l| l.words.iter().map(|w| w.rect)).collect();
     let mut kept: Vec<(Option<Rect>, OcrLine)> = english.into_iter().map(|l| (rect(&l), l)).collect();
     let mut added = Vec::new();
     for line in chinese {
-        let Some(r) = rect(&line).filter(|_| mostly_chinese(&line)) else { continue };
-        kept.retain(|(e, _)| !e.is_some_and(|e| overlaps(&e, &r)));
-        added.push(line);
+        let Some(r) = rect(&line) else { continue };
+        let under = |e: &Option<Rect>| e.is_some_and(|e| overlaps(&e, &r));
+        if !reads_chinese(&line, &english_words, kept.iter().any(|(e, _)| under(e))) {
+            continue;
+        }
+        let (replaced, rest): (Vec<_>, Vec<_>) = kept.into_iter().partition(|(e, _)| under(e));
+        kept = rest;
+        added.push(combine(line, replaced.into_iter().flat_map(|(_, l)| l.words).collect()));
     }
     kept.into_iter().map(|(_, l)| l).chain(added).collect()
 }
