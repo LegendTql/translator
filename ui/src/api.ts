@@ -96,7 +96,8 @@ export const starHistory = (id: string, starred: boolean) => invoke<void>("histo
 export const deleteHistory = (id: string) => invoke<void>("history_delete", { id });
 
 export interface PicRect { x: number; y: number; w: number; h: number }
-export interface PicParagraph { rect: PicRect; text: string }
+/** `label`: the reading made it a label in a figure (see `picture_translate`). */
+export interface PicParagraph { rect: PicRect; text: string; label?: boolean }
 /** Rects are in the pixels of the PNG that was sent; `angle` is the text skew in degrees. */
 export interface ReadResult { paragraphs: PicParagraph[]; angle: number; chinese_missing: boolean }
 export interface AiPicture {
@@ -108,8 +109,8 @@ export interface AiPicture {
 
 export const readPicture = (png: Uint8Array) => invoke<ReadResult>("picture_read", png);
 /** A `null` entry means leave that paragraph unpainted. */
-export const translateParagraphs = (engine: string, paragraphs: string[], source: SourceChoice, target: string) =>
-  invoke<(string | null)[]>("picture_translate", { engine, paragraphs, source, target });
+export const translateParagraphs = (engine: string, paragraphs: string[], source: SourceChoice, target: string, labels: boolean[]) =>
+  invoke<(string | null)[]>("picture_translate", { engine, paragraphs, labels, source, target });
 export const aiPicture = (jpeg: Uint8Array, target: string | "auto") =>
   invoke<AiPicture>("picture_ai", jpeg, { headers: { "x-target": target } });
 /** Resolves false when the user cancels the save dialog. */

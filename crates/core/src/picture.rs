@@ -14,7 +14,14 @@ pub struct OcrWord { pub text: String, pub rect: Rect }
 pub struct OcrLine { pub words: Vec<OcrWord> }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Paragraph { pub rect: Rect, pub text: String }
+pub struct Paragraph {
+    pub rect: Rect,
+    pub text: String,
+    /// The layout made it a label (a word in a row of labels, or one that looks like a label):
+    /// short lowercase words in it are not translated (`needs_translation`).
+    #[serde(default)]
+    pub label: bool,
+}
 
 impl Rect {
     fn right(&self) -> f64 { self.x + self.w }
@@ -108,17 +115,25 @@ fn side_by_side(a: &Rect, b: &Rect) -> bool {
 }
 
 /// Marks single words that are labels in a figure, which Windows often reads as one line per
-/// label: a word that shares its row with another single word ("b0 b1 … b7"), and a word
-/// that looks like a label ("b0", "bl", "NIC"; `label_like`). A short last word of a
-/// sentence ("box.") is not marked.
+/// label: a word that looks like a label ("b0", "bl", "NIC"; `code_like`, `caps_label`), and a
+/// word that shares its row with another single word ("bo b1 … b7"). A word on such a row is
+/// not marked when it ends a sentence ("wraps.") or sits under a line of prose in its column
+/// (two columns whose paragraphs end on the same row).
 fn mark_labels(lines: &mut [Line]) {
+    let ends_sentence = |l: &Line| l.text.ends_with(['.', '!', '?', ':', ';', '。', '！', '？', '：', '；']);
+    let under_prose = |l: &Line| lines.iter().any(|o| !o.single && belongs(&o.rect, &l.rect));
     let rows: Vec<bool> = lines
         .iter()
         .enumerate()
-        .map(|(i, l)| l.single && lines.iter().enumerate().any(|(j, o)| i != j && o.single && side_by_side(&l.rect, &o.rect)))
+        .map(|(i, l)| {
+            l.single
+                && !ends_sentence(l)
+                && !under_prose(l)
+                && lines.iter().enumerate().any(|(j, o)| i != j && o.single && side_by_side(&l.rect, &o.rect))
+        })
         .collect();
     for (l, in_row) in lines.iter_mut().zip(rows) {
-        let labelish = l.single && l.text.chars().any(char::is_alphabetic) && label_like(&l.text, false);
+        let labelish = l.single && (code_like(&l.text) || caps_label(&l.text));
         l.alone |= in_row || labelish;
     }
 }
@@ -181,7 +196,7 @@ pub fn group_paragraphs(lines: &[OcrLine]) -> Vec<Paragraph> {
         })
         .map(|p| {
             let texts: Vec<&str> = p.texts.iter().map(String::as_str).collect();
-            Paragraph { rect: p.rect, text: join_words(&texts) }
+            Paragraph { rect: p.rect, text: join_words(&texts), label: p.alone }
         })
         .collect()
 }
@@ -230,32 +245,41 @@ pub fn merge_passes(english: Option<Vec<OcrLine>>, chinese: Option<Vec<OcrLine>>
     kept.into_iter().map(|(_, l)| l).chain(added).collect()
 }
 
-/// A label in a figure or diagram rather than a word: "b0", "NIC", "Rx", "IPv6", "pkts".
-/// Latin letters only: "设置" is a word.
-fn label_like(token: &str, alone: bool) -> bool {
+/// The token's letters when they are all Latin; `None` for "设置" or a token with no letters.
+fn latin_letters(token: &str) -> Option<Vec<char>> {
     let letters: Vec<char> = token.chars().filter(|c| c.is_alphabetic()).collect();
-    if !letters.iter().all(char::is_ascii_alphabetic) {
-        return false;
-    }
-    let has_digit = token.chars().any(|c| c.is_ascii_digit());
-    let no_vowels = letters.iter().all(|c| !"aeiouyAEIOUY".contains(*c));
-    let all_caps = letters.iter().all(|c| c.is_uppercase());
-    // A short word on its own ("Rx", "bo") is a label too; among other words ("I am") it isn't.
-    (alone && letters.len() <= 3)
-        || (all_caps && letters.len() <= 5)
-        || (has_digit && !letters.is_empty())
-        || no_vowels
+    (!letters.is_empty() && letters.iter().all(char::is_ascii_alphabetic)).then_some(letters)
 }
 
-/// False for text with no letters, for labels (`label_like`), and for text already in the
-/// target language.
-pub fn needs_translation(detector: &Detector, text: &str, target: TargetLang) -> bool {
+/// Code rather than a word: letters mixed with digits ("b0", "IPv6", "x86_64"), or no vowels,
+/// y counted as one ("Rx", "bl", "pkts", "HTTP"; not "Gym").
+fn code_like(token: &str) -> bool {
+    latin_letters(token).is_some_and(|letters| {
+        token.chars().any(|c| c.is_ascii_digit()) || letters.iter().all(|c| !"aeiouyAEIOUY".contains(*c))
+    })
+}
+
+/// An abbreviation of up to three capitals ("NIC", "CR", "CPU"), when it is the whole text.
+fn caps_label(token: &str) -> bool {
+    latin_letters(token).is_some_and(|letters| letters.len() <= 3 && letters.iter().all(char::is_ascii_uppercase))
+}
+
+/// A lowercase token of one or two letters ("bo", "x"): a label in a row of labels only.
+fn short_label(token: &str) -> bool {
+    latin_letters(token).is_some_and(|letters| letters.len() <= 2 && letters[0].is_ascii_lowercase())
+}
+
+/// False for text with no letters, for labels, and for text already in the target language.
+/// Labels: code (`code_like`, every token of it), an abbreviation alone (`caps_label`), and in
+/// a paragraph the layout made a `label`, a short lowercase token alone (`short_label`).
+pub fn needs_translation(detector: &Detector, text: &str, label: bool, target: TargetLang) -> bool {
     if !text.chars().any(char::is_alphabetic) {
         return false;
     }
     let tokens: Vec<&str> = text.split_whitespace().collect();
-    if tokens.iter().all(|t| label_like(t, tokens.len() == 1)) {
-        return false;
-    }
-    detector.detect(text).top != Some(target.base())
+    let is_label = match tokens.as_slice() {
+        [t] => code_like(t) || caps_label(t) || (label && short_label(t)),
+        _ => tokens.iter().all(|t| code_like(t) || !t.chars().any(char::is_alphabetic)),
+    };
+    !is_label && detector.detect(text).top != Some(target.base())
 }

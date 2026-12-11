@@ -191,7 +191,7 @@ async function readWithWindows(my: number): Promise<void> {
     const scaled = scaleToEdge(p.w, p.h, OCR_MAX_EDGE);
     const read = await api.readPicture(await encode(p, scaled, "image/png"));
     if (my !== seq) return;
-    p.paragraphs = read.paragraphs.map((q) => ({ text: q.text, rect: toPictureSpace(q.rect, scaled.scale) }));
+    p.paragraphs = read.paragraphs.map((q) => ({ text: q.text, rect: toPictureSpace(q.rect, scaled.scale), label: q.label }));
     p.angle = read.angle;
     view().note.hidden = !read.chinese_missing;
     if (p.paragraphs.length === 0) return finish(p, []);
@@ -219,7 +219,8 @@ async function translateParagraphs(my: number): Promise<void> {
       p.target = target;
       p.ctx.changed?.();
     }
-    const translations = await api.translateParagraphs(p.engine, p.paragraphs.map((q) => q.text), source, target);
+    const texts = p.paragraphs.map((q) => q.text);
+    const translations = await api.translateParagraphs(p.engine, texts, source, target, p.paragraphs.map((q) => q.label ?? false));
     if (my !== seq) return;
     finish(p, translations);
   } catch (err) {

@@ -127,7 +127,7 @@ describe("picture view", () => {
   it("windows mode: reads a scaled PNG, maps the rects back, detects, translates and paints", async () => {
     vi.mocked(createImageBitmap).mockImplementation((async () => pic(8192, 2048)) as unknown as typeof createImageBitmap);
     vi.mocked(api.readPicture).mockResolvedValue({
-      paragraphs: [{ text: "Hello world", rect: { x: 100, y: 100, w: 1000, h: 50 } }, { text: "Already", rect: { x: 100, y: 300, w: 1000, h: 50 } }],
+      paragraphs: [{ text: "Hello world", rect: { x: 100, y: 100, w: 1000, h: 50 } }, { text: "Already", rect: { x: 100, y: 300, w: 1000, h: 50 }, label: true }],
       angle: 0,
       chinese_missing: false,
     });
@@ -138,7 +138,8 @@ describe("picture view", () => {
     expect(api.readPicture).toHaveBeenCalledWith(expect.any(Uint8Array));
     expect(api.detect).toHaveBeenCalledWith("Hello world\n\nAlready");
     expect(api.resolve).toHaveBeenCalledWith({ kind: "lang", lang: "en" });
-    expect(api.translateParagraphs).toHaveBeenCalledWith("google-free", ["Hello world", "Already"], { kind: "lang", lang: "en" }, "zh-Hans");
+    // The reading's label flags go along, so the backend leaves labels untranslated.
+    expect(api.translateParagraphs).toHaveBeenCalledWith("google-free", ["Hello world", "Already"], { kind: "lang", lang: "en" }, "zh-Hans", [false, true]);
     expect(statusText()).toBe("");
     expect(pictureTarget()).toBe("zh-Hans");
     expect(painted().join(" ")).toContain("你好世界");
@@ -217,13 +218,13 @@ describe("picture view", () => {
     await flush();
     expect(api.readPicture).toHaveBeenCalledTimes(1);
     expect(api.translateParagraphs).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(api.translateParagraphs).mock.calls[1]).toEqual(["google-free", ["Hello world"], { kind: "lang", lang: "en" }, "en-US"]);
+    expect(vi.mocked(api.translateParagraphs).mock.calls[1]).toEqual(["google-free", ["Hello world"], { kind: "lang", lang: "en" }, "en-US", [false]]);
     expect(pictureTarget()).toBe("en-US");
     // An engine change translates again with the new engine, keeping the picked target.
     onSelectionChanged("claude", null, false);
     await flush();
     expect(api.readPicture).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(api.translateParagraphs).mock.calls[2]).toEqual(["claude", ["Hello world"], { kind: "lang", lang: "en" }, "en-US"]);
+    expect(vi.mocked(api.translateParagraphs).mock.calls[2]).toEqual(["claude", ["Hello world"], { kind: "lang", lang: "en" }, "en-US", [false]]);
   });
 
   it("a failed re-translation shows the error over the original picture, with the buttons off meanwhile", async () => {

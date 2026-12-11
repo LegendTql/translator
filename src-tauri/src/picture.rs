@@ -41,18 +41,20 @@ pub async fn picture_read(request: Request<'_>) -> Result<ReadResult, String> {
     blocking(move || ocr::read(&png)).await
 }
 
-/// Translates the paragraphs that need it in one request. The others (no letters, or already in
-/// the target language) and blank translations are `None`: the page leaves them as they are.
+/// Translates the paragraphs that need it in one request. The others (no letters, labels, or
+/// already in the target language) and blank translations are `None`: the page leaves them as
+/// they are. `labels` says which paragraphs the reading made labels (`Paragraph::label`).
 #[tauri::command(async)]
 pub async fn picture_translate(
     state: State<'_, AppState>,
     engine: String,
     paragraphs: Vec<String>,
+    labels: Vec<bool>,
     source: SourceChoice,
     target: TargetLang,
 ) -> Result<Vec<Option<String>>, String> {
     let translator = translator_for(&state, &engine)?;
-    let wanted = paragraphs_to_translate(&state.detector.read().unwrap(), &paragraphs, target);
+    let wanted = paragraphs_to_translate(&state.detector.read().unwrap(), &paragraphs, &labels, target);
     translate_paragraphs(translator, paragraphs, &wanted, source, target).await
 }
 
@@ -137,8 +139,10 @@ fn translator_for(state: &AppState, engine: &str) -> Result<Arc<dyn Translator>,
     build_engine(&settings, state.secrets.as_ref(), engine, &client_for)
 }
 
-fn paragraphs_to_translate(detector: &Detector, paragraphs: &[String], target: TargetLang) -> Vec<bool> {
-    paragraphs.iter().map(|p| needs_translation(detector, p, target)).collect()
+/// A paragraph with no entry in `labels` is not a label.
+fn paragraphs_to_translate(detector: &Detector, paragraphs: &[String], labels: &[bool], target: TargetLang) -> Vec<bool> {
+    let label = |i: usize| labels.get(i).copied().unwrap_or(false);
+    paragraphs.iter().enumerate().map(|(i, p)| needs_translation(detector, p, label(i), target)).collect()
 }
 
 /// Sends the `wanted` paragraphs to the engine in one `translate_list` call; one result per paragraph.
@@ -390,10 +394,19 @@ mod tests {
         paragraphs: &[&str],
         target: TargetLang,
     ) -> (Vec<Option<String>>, Vec<Vec<String>>) {
+        run_labels(reply, paragraphs, &[], target)
+    }
+
+    fn run_labels(
+        reply: fn(&str) -> String,
+        paragraphs: &[&str],
+        labels: &[bool],
+        target: TargetLang,
+    ) -> (Vec<Option<String>>, Vec<Vec<String>>) {
         let detector = Detector::new(&[lang("en"), lang("zh")]);
         let recorder = Arc::new(Recorder { got: Mutex::new(Vec::new()), reply });
         let paragraphs: Vec<String> = paragraphs.iter().map(|p| p.to_string()).collect();
-        let wanted = paragraphs_to_translate(&detector, &paragraphs, target);
+        let wanted = paragraphs_to_translate(&detector, &paragraphs, labels, target);
         let engine: Arc<dyn Translator> = recorder.clone();
         let out = futures::executor::block_on(translate_paragraphs(
             engine,
@@ -420,6 +433,14 @@ mod tests {
         assert_eq!(got, [vec![english.to_string(), more.to_string()]]);
         // Skipped paragraphs and a blank translation are left unpainted.
         assert_eq!(out, [Some("天气".to_string()), None, None, None]);
+    }
+
+    #[test]
+    fn labels_are_not_sent() {
+        // "bo" is a label only where the reading said so; NIC and b0 always are.
+        let (out, got) = run_labels(|p| format!("T:{p}"), &["NIC", "b0", "bo", "bo", "head"], &[false, false, true, false], tag("zh-Hans"));
+        assert_eq!(got, [vec!["bo".to_string(), "head".to_string()]]);
+        assert_eq!(out, [None, None, None, Some("T:bo".to_string()), Some("T:head".to_string())]);
     }
 
     #[test]

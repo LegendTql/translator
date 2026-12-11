@@ -120,10 +120,10 @@ fn merge_one_pass_only() {
 fn needs_translation_rules() {
     let d = Detector::new(&[SourceLang::parse("en").unwrap(), SourceLang::parse("zh").unwrap()]);
     let zh = TargetLang::parse("zh-Hans").unwrap();
-    assert!(!needs_translation(&d, "12:30", zh));
-    assert!(!needs_translation(&d, "—", zh));
-    assert!(!needs_translation(&d, "你好，世界", zh));
-    assert!(needs_translation(&d, "This is a simple English sentence about the weather today.", zh));
+    assert!(!needs_translation(&d, "12:30", false, zh));
+    assert!(!needs_translation(&d, "—", false, zh));
+    assert!(!needs_translation(&d, "你好，世界", false, zh));
+    assert!(needs_translation(&d, "This is a simple English sentence about the weather today.", false, zh));
 }
 
 /// One word per space-separated token, `char_w` per character and a gap of `gap` between words.
@@ -206,15 +206,49 @@ fn prose_word_gaps_do_not_split() {
 fn labels_are_left_alone() {
     let d = Detector::new(&[SourceLang::parse("en").unwrap(), SourceLang::parse("zh").unwrap()]);
     let zh = TargetLang::parse("zh-Hans").unwrap();
-    for label in ["bo", "bl", "b0", "b10", "W1", "NIC", "NI C", "CR", "Rx", "CPU", "HTTP", "IPv6", "x86_64", "(a)", "Tx/Rx", "pkts", "b0 b1 b2"] {
-        assert!(!needs_translation(&d, label, zh), "{label}");
+    // Labels wherever they are; HTTP has no vowels, so it is one too.
+    for label in ["b0", "bl", "b10", "W1", "NIC", "CR", "Rx", "CPU", "IPv6", "x86_64", "Tx/Rx", "pkts", "b0 b1 b2", "HTTP"] {
+        assert!(!needs_translation(&d, label, false, zh), "{label}");
+        assert!(!needs_translation(&d, label, true, zh), "{label}");
     }
-    for word in ["core", "head", "tail", "Figure", "Three packets arrive.", "I am here", "receive"] {
-        assert!(needs_translation(&d, word, zh), "{word}");
+    // A short lowercase word is a label only in a paragraph the layout marked as one.
+    for short in ["bo", "ab"] {
+        assert!(!needs_translation(&d, short, true, zh), "{short}");
+        assert!(needs_translation(&d, short, false, zh), "{short}");
+    }
+    let words = [
+        "SIGN IN", "ADD TO CART", "LEARN MORE", "I AM HERE", "HOME", "MENU", "LOGIN", "DONE", "STOP", "Add", "New", "Yes", "No",
+        "Hi", "Up", "Mon", "Jan", "Gym", "Fly", "Why", "core", "head", "tail", "Figure", "Three packets arrive.", "I am here",
+        "receive",
+    ];
+    for word in words {
+        assert!(needs_translation(&d, word, false, zh), "{word}");
+        assert!(needs_translation(&d, word, true, zh), "{word}");
     }
     let en = TargetLang::parse("en-US").unwrap();
-    assert!(needs_translation(&d, "设置", en));
-    assert!(needs_translation(&d, "图", en));
+    assert!(needs_translation(&d, "设置", false, en));
+    assert!(needs_translation(&d, "图", true, en));
+}
+
+#[test]
+fn paragraphs_say_whether_the_layout_made_them_labels() {
+    let caption = prose("b. NIC stores the incoming packets in Rx at the head,", 20.0, 10.0);
+    let row = spaced("bo bl b2", 60.0, 36.0, 20.0, 10.0, 55.0);
+    let ps = group_paragraphs(&[caption, row]);
+    assert_eq!(ps.iter().map(|p| p.label).collect::<Vec<_>>(), [false, true, true, true]);
+}
+
+#[test]
+fn one_word_last_lines_of_two_columns_stay_with_their_paragraphs() {
+    let ps = group_paragraphs(&[
+        prose("the text in this column", 10.0, 10.0), prose("and the other column", 400.0, 10.0),
+        prose("wraps.", 10.0, 34.0), prose("ends.", 400.0, 34.0),
+        prose("left column text goes", 10.0, 100.0), prose("right column text goes", 400.0, 100.0),
+        prose("here", 10.0, 124.0), prose("there", 400.0, 124.0),
+    ]);
+    let texts: Vec<&str> = ps.iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(texts, ["the text in this column wraps.", "and the other column ends.", "left column text goes here", "right column text goes there"]);
+    assert!(ps.iter().all(|p| !p.label));
 }
 
 #[test]
