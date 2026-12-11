@@ -214,11 +214,25 @@ mod tests {
                 "{scale}"
             );
         }
-        // Labels under a caption line stay out of the caption, one paragraph each.
-        for name in ["label_row.png", "label_row@2x.png", "label_row_sub.png", "label_row_sub@2x.png"] {
+        // Chinese lines with Latin words keep both: the Chinese reader's Chinese, the English
+        // reader's Latin ("3.12", not "3 彐 2").
+        for name in ["mixed_lines.png", "mixed_lines@2x.png"] {
+            let all = paragraphs(name).join("\n").to_lowercase();
+            for part in ["请阅读 readme", "安装 python 3.12", "在 src-tauri/src/ocr.rs 中修改 merge_passes 函数", "使用 windows ocr 识别 english text"] {
+                assert!(all.contains(part), "{name}: {part} in {all:?}");
+            }
+        }
+        // Windows reads neither 是/否 nor 图/表 alone; the English sentence above them is intact.
+        for name in ["short_chinese.png", "short_chinese@2x.png"] {
+            assert_eq!(paragraphs(name)[0], "Delete the selected file?", "{name}");
+        }
+        // Labels under a caption line stay out of the caption, one paragraph each. The fewest
+        // labels Windows reads in each (it reads none in label_row_sub@2x).
+        for (name, fewest) in [("label_row.png", 1), ("label_row@2x.png", 7), ("label_row_sub.png", 7), ("label_row_sub@2x.png", 0)] {
             let ps = paragraphs(name);
             assert_eq!(ps[0], "CR accordingly.", "{name}: {ps:?}");
             assert!(ps[1..].iter().all(|p| p.starts_with('b') && p.len() == 2), "{name}: {ps:?}");
+            assert!(ps.len() > fewest, "{name}: {ps:?}");
         }
     }
 
