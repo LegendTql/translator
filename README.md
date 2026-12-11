@@ -141,6 +141,34 @@ bringing the window to the front. It is off by default and the setting is saved.
   it is unavailable in every app while registered; change or clear it in Settings › Clipboard.
 - Copied text is never written to the log.
 
+## Translating pictures
+
+Give the app a picture and it comes back with the translation painted over the original text,
+in place.
+
+- **Getting a picture in:** Ctrl+V when the clipboard holds an image and no text (a
+  Win+Shift+S screenshot, or an image copied in a browser); drag an image file onto the
+  window; or the header's picture button / Ctrl+O. PNG, JPEG, BMP, GIF (first frame) and WebP
+  up to 20 MB.
+- **The image view** replaces the input and output; Esc goes back to them as they were. The
+  picture is scaled to fit and never enlarged. Hold Space (or the **Hold Space: original**
+  button) to see the original. **Copy image** copies the translated picture at full
+  resolution, **Save** writes it as a PNG (`<name>-translated.png`, or `translated.png` for a
+  pasted picture), and **Copy text** copies the translations, one paragraph per block, top to
+  bottom. Ctrl+Enter saves the text and its translation to History (not the picture); those
+  entries have a small picture icon.
+- **The engine and target menus** work on the picture too: a new choice translates it again.
+- **Settings › Pictures › Read text with:**
+  - **Windows (free, on this PC)**, the default. Windows' built-in reader finds the text on the
+    PC; only that text goes to the current engine (Google Translate (free) by default). English
+    pictures always work; Chinese needs the Chinese (Simplified) language in Windows Settings ›
+    Time & language › Language, and the view says so when it is missing.
+  - **AI.** The picture goes to the AI engine chosen under **AI engine** (Claude, or an
+    OpenAI-compatible profile whose model accepts images), which reads and translates it in one
+    step. Its boxes are approximate. If it fails, **Read with Windows instead** reads that
+    picture with Windows; AI mode never falls back on its own.
+- Pictures are never logged, stored in History or written to disk except by Save.
+
 ## Help
 
 The header's **?** button or F1 opens a page listing the keyboard shortcuts, including the
@@ -245,6 +273,35 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 27. Enter on an entry (or a click) closes History and shows its text and translation without
     translating again; Ctrl+Enter then saves it as it is.
 28. Close and restart the app: History is still there, stars included.
+29. Pictures: press Win+Shift+S, capture an English dialog or web page, and press Ctrl+V in the
+    app. The image view shows the screenshot with Chinese painted over each paragraph, the
+    patches matching the background; the status line reads "Reading…", then "Translating…",
+    then nothing. Ctrl+O, the header's picture button, and dragging a PNG onto the window open
+    pictures the same way.
+30. A screenshot of Chinese text becomes English, with no language chosen by hand.
+31. A picture with both English and Chinese paragraphs: one direction is chosen for the whole
+    picture; paragraphs already in the target language are left as they are.
+32. A phone photo of a printed page or a sign, in Windows mode: the text is read and painted in
+    place. A slightly rotated photo (text tilted by a few degrees): the patches and the painted
+    text are tilted the same way as the original lines, not the opposite way.
+33. Settings › Pictures › Read text with › AI, AI engine › Claude (with a Claude key): the
+    status line reads "Read and translated by Claude · Settings › Pictures". Switching the
+    target menu sends the picture again; switching back reuses the first result at once.
+34. AI with an OpenAI-compatible profile whose model doesn't accept images (or AI engine left
+    at None): the error is shown with **Read with Windows instead**, which reads the picture
+    with Windows.
+35. Hold Space (or press and hold **Hold Space: original**): the original picture shows;
+    release it and the translation is back.
+36. **Copy image**, then paste into Paint: the full-size translated picture. **Save** offers
+    `<name>-translated.png` and writes it. **Copy text**, then paste into Notepad: the
+    translations, one paragraph per block, top to bottom. Each shows its toast.
+37. Ctrl+Enter in the image view: "Saved to history". History shows the entry with a small
+    picture icon; opening it shows the text and translation in the text view.
+38. Type text in the input, paste a picture, then press Esc: the typed text and its
+    translation are still there.
+39. On a Windows without the Chinese (Simplified) language, open a picture: the note under the
+    status line says to add Chinese (Simplified) in Windows Settings › Time & language ›
+    Language, and English text in the picture is still translated.
 
 Note: Ctrl+Alt+C is the same as AltGr+C on some keyboard layouts and may clash with
 typing there; Ctrl+Shift+C and the Copy formatted button still work.
