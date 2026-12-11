@@ -140,8 +140,10 @@ engine.
   - batching paragraphs for translation.
 - **Content Security Policy:** it allows `img-src 'self' data:` today. If the UI uses `blob:`
   URLs, the policy must add `blob:` for images and nothing broader.
-- **Tauri v2 handles file drops itself** (drag-drop events with file paths), so files dropped
-  on the window arrive as paths, read by Rust.
+- **Tauri v2 handles file drops itself** (drag-drop events with file paths) unless the
+  window's `dragDropEnabled` is `false`. Nothing in the app uses Tauri's drop events, so the
+  window turns them off: the page's own drop event then delivers the dropped file, and Rust
+  never reads a path the page chose (builder's call).
 - **Existing rules still hold:**
   - API keys and proxy passwords never appear in the UI, logs, errors or `settings.json`;
   - new settings get serde defaults, so old `settings.json` files load;
