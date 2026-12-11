@@ -128,22 +128,38 @@ pub fn group_paragraphs(lines: &[OcrLine]) -> Vec<Paragraph> {
         .collect()
 }
 
-/// Picks the Chinese pass when at least 20% of its non-space characters are CJK.
-pub fn choose_pass(english: Option<Vec<OcrLine>>, chinese: Option<Vec<OcrLine>>) -> Vec<OcrLine> {
-    match (english, chinese) {
-        (Some(e), Some(c)) => {
-            let (mut total, mut cjk) = (0usize, 0usize);
-            for ch in c.iter().flat_map(|l| &l.words).flat_map(|w| w.text.chars()) {
-                if ch.is_whitespace() { continue; }
-                total += 1;
-                if is_cjk(ch) { cjk += 1; }
-            }
-            if total > 0 && cjk * 5 >= total { c } else { e }
-        }
-        (Some(e), None) => e,
-        (None, Some(c)) => c,
-        (None, None) => Vec::new(),
+/// Area shared by `a` and `b`.
+fn intersection(a: &Rect, b: &Rect) -> f64 {
+    let w = a.right().min(b.right()) - a.x.max(b.x);
+    let h = a.bottom().min(b.bottom()) - a.y.max(b.y);
+    if w > 0.0 && h > 0.0 { w * h } else { 0.0 }
+}
+
+/// Covering at least half of the smaller box.
+fn overlaps(a: &Rect, b: &Rect) -> bool {
+    let inter = intersection(a, b);
+    inter > 0.0 && inter >= 0.5 * (a.w * a.h).min(b.w * b.h)
+}
+
+/// The English pass, with each Chinese-pass line that has Chinese characters in place of the
+/// English-pass lines it overlaps (or added when it overlaps none). With one pass, that pass.
+pub fn merge_passes(english: Option<Vec<OcrLine>>, chinese: Option<Vec<OcrLine>>) -> Vec<OcrLine> {
+    let (english, chinese) = match (english, chinese) {
+        (Some(e), Some(c)) => (e, c),
+        (Some(e), None) => return e,
+        (None, Some(c)) => return c,
+        (None, None) => return Vec::new(),
+    };
+    let rect = |l: &OcrLine| to_line(l).map(|l| l.rect);
+    let mut kept: Vec<(Option<Rect>, OcrLine)> = english.into_iter().map(|l| (rect(&l), l)).collect();
+    let mut added = Vec::new();
+    for line in chinese {
+        let has_cjk = line.words.iter().any(|w| w.text.chars().any(is_cjk));
+        let Some(r) = rect(&line).filter(|_| has_cjk) else { continue };
+        kept.retain(|(e, _)| !e.is_some_and(|e| overlaps(&e, &r)));
+        added.push(line);
     }
+    kept.into_iter().map(|(_, l)| l).chain(added).collect()
 }
 
 /// False for text with no letters and for text already in the target language.

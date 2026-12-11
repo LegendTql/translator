@@ -62,20 +62,58 @@ fn reading_order_top_then_left() {
 }
 
 #[test]
-fn choose_pass_prefers_chinese_when_cjk() {
-    let en = vec![line("garbled", 0.0, 0.0, 10.0, 10.0)];
-    let zh = vec![line("设置 ab ab", 0.0, 0.0, 10.0, 10.0)]; // 2 of 8 non-space = 25%
-    assert_eq!(choose_pass(Some(en.clone()), Some(zh.clone())), zh);
-    let low = vec![line("设 abcdefghi", 0.0, 0.0, 10.0, 10.0)]; // 1 of 10
-    assert_eq!(choose_pass(Some(en.clone()), Some(low)), en);
+fn merge_keeps_english_lines_and_adds_a_chinese_caption() {
+    let en = vec![
+        line("Quarterly report", 0.0, 0.0, 200.0, 20.0),
+        line("Sales grew in every region", 0.0, 30.0, 300.0, 20.0),
+        // The English reader's take on the Chinese caption.
+        line("XX#", 0.0, 100.0, 120.0, 20.0),
+    ];
+    let zh = vec![
+        line("Ouarterlv reoort", 0.0, 0.0, 200.0, 20.0),
+        line("Sales qrew in everv reqion", 0.0, 30.0, 300.0, 20.0),
+        line("销售报告", 2.0, 101.0, 110.0, 18.0),
+    ];
+    let mut want = en[..2].to_vec();
+    want.push(zh[2].clone());
+    assert_eq!(merge_passes(Some(en), Some(zh)), want);
 }
 
 #[test]
-fn choose_pass_single() {
+fn merge_adds_a_chinese_line_the_english_pass_missed() {
+    let en = vec![line("Hello", 0.0, 0.0, 100.0, 20.0)];
+    let zh = vec![line("你好", 0.0, 200.0, 50.0, 20.0)];
+    assert_eq!(merge_passes(Some(en.clone()), Some(zh.clone())), [en[0].clone(), zh[0].clone()]);
+}
+
+#[test]
+fn merge_all_chinese_picture_gives_the_chinese_lines() {
+    let en = vec![line("iR", 0.0, 0.0, 100.0, 20.0), line("Fh EN", 0.0, 30.0, 120.0, 20.0)];
+    let zh = vec![line("设置", 0.0, 0.0, 100.0, 20.0), line("打开文件", 0.0, 30.0, 120.0, 20.0)];
+    assert_eq!(merge_passes(Some(en), Some(zh.clone())), zh);
+}
+
+#[test]
+fn merge_no_chinese_gives_the_english_lines() {
+    let en = vec![line("Hello world", 0.0, 0.0, 100.0, 20.0)];
+    let zh = vec![line("He11o wor1d", 0.0, 0.0, 100.0, 20.0)];
+    assert_eq!(merge_passes(Some(en.clone()), Some(zh)), en);
+}
+
+#[test]
+fn merge_a_small_overlap_does_not_replace() {
+    // The Chinese line touches the English one over less than half of the smaller box.
+    let en = vec![line("Hello", 0.0, 0.0, 100.0, 20.0)];
+    let zh = vec![line("你好", 0.0, 15.0, 100.0, 20.0)];
+    assert_eq!(merge_passes(Some(en.clone()), Some(zh.clone())), [en[0].clone(), zh[0].clone()]);
+}
+
+#[test]
+fn merge_one_pass_only() {
     let a = vec![line("x", 0.0, 0.0, 10.0, 10.0)];
-    assert_eq!(choose_pass(Some(a.clone()), None), a);
-    assert_eq!(choose_pass(None, Some(a.clone())), a);
-    assert!(choose_pass(None, None).is_empty());
+    assert_eq!(merge_passes(Some(a.clone()), None), a);
+    assert_eq!(merge_passes(None, Some(a.clone())), a);
+    assert!(merge_passes(None, None).is_empty());
 }
 
 #[test]

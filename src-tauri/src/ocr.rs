@@ -37,7 +37,7 @@ fn pick_languages<S: AsRef<str>>(tags: &[S]) -> (Option<usize>, Option<usize>) {
 
 #[cfg(windows)]
 mod windows_ocr {
-    use translator_core::picture::{choose_pass, group_paragraphs, OcrLine, OcrWord, Rect};
+    use translator_core::picture::{group_paragraphs, merge_passes, OcrLine, OcrWord, Rect};
     use windows::Globalization::Language;
     use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapDecoder, BitmapPixelFormat, SoftwareBitmap};
     use windows::Media::Ocr::{OcrEngine, OcrResult};
@@ -53,17 +53,26 @@ mod windows_ocr {
             .map(|l| l.LanguageTag().map(|t| t.to_string()).unwrap_or_default())
             .collect();
         let (en, zh) = pick_languages(&tags);
-        let english = en.map(|i| recognize(&langs[i], &bitmap)).transpose().map_err(failed)?;
+        let english = match en {
+            Some(i) => Some(recognize(&langs[i], &bitmap).map_err(failed)?),
+            // No English reader: the one for the user's own languages reads the text instead.
+            None => match OcrEngine::TryCreateFromUserProfileLanguages() {
+                Ok(engine) => Some(engine.RecognizeAsync(&bitmap).and_then(|op| op.join()).map_err(failed)?),
+                Err(_) => None,
+            },
+        };
         let chinese = zh.map(|i| recognize(&langs[i], &bitmap)).transpose().map_err(failed)?;
         let english_lines = english.as_ref().map(lines).transpose().map_err(failed)?;
         let chinese_lines = chinese.as_ref().map(lines).transpose().map_err(failed)?;
-        let chosen = choose_pass(english_lines, chinese_lines.clone());
-        let result = if chinese_lines.as_ref() == Some(&chosen) { chinese } else { english };
-        let angle = result
+        let merged = merge_passes(english_lines, chinese_lines);
+        // The English pass's angle, unless only the Chinese pass ran.
+        let angle = english
+            .as_ref()
+            .or(chinese.as_ref())
             .and_then(|r| r.TextAngle().ok())
             .and_then(|a| a.Value().ok())
             .unwrap_or(0.0);
-        Ok(ReadResult { paragraphs: group_paragraphs(&chosen), angle, chinese_missing: zh.is_none() })
+        Ok(ReadResult { paragraphs: group_paragraphs(&merged), angle, chinese_missing: zh.is_none() })
     }
 
     /// Windows errors name the failing call, never the picture or its text.
