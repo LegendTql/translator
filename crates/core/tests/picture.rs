@@ -366,3 +366,76 @@ fn merge_one_stray_character_over_english_loses() {
     let zh = vec![boxes("龙[400,204,15,17] head[421,204,38,14]")];
     assert_eq!(merge_passes(Some(en.clone()), Some(zh)), en);
 }
+
+fn paragraph_texts(lines: &[OcrLine]) -> Vec<String> {
+    group_paragraphs(lines).into_iter().map(|p| p.text).collect()
+}
+
+#[test]
+fn a_label_row_starting_with_a_word_under_a_two_word_caption_stays_labels() {
+    // label_row@2x as Windows read it, with the first label read as "bo" (the user's picture).
+    let mut lines = vec![boxes("CR[41,49,49,28] accordingly.[102,47,193,38]"), boxes("bo[81,103,39,30]")];
+    for (i, x) in [241, 401, 561, 721, 881, 1041].iter().enumerate() {
+        lines.push(boxes(&format!("b{}[{x},103,39,30]", i + 1)));
+    }
+    assert_eq!(paragraph_texts(&lines), ["CR accordingly.", "bo", "b1", "b2", "b3", "b4", "b5", "b6"]);
+}
+
+#[test]
+fn a_lone_short_label_under_a_two_word_caption_stays_apart() {
+    // label_row.png: Windows read only one label of the row.
+    for label in ["bl", "bo"] {
+        let lines = [boxes("CR[21,25,24,13] accordingly.[51,24,96,18]"), boxes(&format!("{label}[121,52,17,14]"))];
+        assert_eq!(paragraph_texts(&lines), ["CR accordingly.", label]);
+    }
+}
+
+fn line_texts(lines: &[OcrLine]) -> Vec<String> {
+    let mut lines = lines.to_vec();
+    lines.sort_by(|a, b| a.words[0].rect.y.total_cmp(&b.words[0].rect.y).then(a.words[0].rect.x.total_cmp(&b.words[0].rect.x)));
+    lines.iter().map(|l| join_words(&l.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>())).collect()
+}
+
+/// mixed_lines.png, line 4, as the English reader read it.
+const WINDOWS_OCR_EN: &str = "Windows[64,148,85,16] OCR[155,149,39,15] iR%lJ[200,146,38,20] English[245,148,65,21] text[316,150,34,14]";
+
+#[test]
+fn a_chinese_row_read_as_two_lines_is_combined_once() {
+    let en = vec![boxes(WINDOWS_OCR_EN)];
+    let zh = vec![
+        boxes("使[20,146,19,20] 用[41,148,17,18] Windows[64,148,85,16] OCR[155,149,39,15]"),
+        boxes("识[200,147,18,19] 别[220,146,18,20] EngIish[245,148,65,21] text[316,150,34,14]"),
+    ];
+    assert_eq!(line_texts(&merge_passes(Some(en.clone()), Some(zh))), ["使用 Windows OCR 识别 English text"]);
+    // A stray second fragment is dropped, not added beside the combined line.
+    let zh = vec![
+        boxes("使[20,146,19,20] 用[41,148,17,18] Windows[64,148,85,16] OCR[155,149,39,15]"),
+        boxes("Eng[245,148,30,21] 巳[278,148,20,20] text[316,150,34,14]"),
+    ];
+    assert_eq!(line_texts(&merge_passes(Some(en), Some(zh))), ["使用 Windows OCR iR%lJ English text"]);
+}
+
+#[test]
+fn two_han_under_an_english_word_count_as_chinese() {
+    // "识别" under the English reader's "iR%lJ": the only Chinese of the line.
+    let en = vec![boxes("iR%lJ[200,146,38,20] English[245,148,65,21] text[316,150,34,14]")];
+    let zh = vec![boxes("识[200,147,18,19] 别[220,146,18,20] EngIish[245,148,65,21] text[316,150,34,14]")];
+    assert_eq!(line_texts(&merge_passes(Some(en), Some(zh))), ["识别 English text"]);
+}
+
+#[test]
+fn one_stray_ideograph_never_replaces_a_real_english_word() {
+    let en = vec![boxes("README[66,65,76,15] tail.[150,65,30,15]")];
+    let zh = vec![boxes("打[21,62,18,20] 开[41,62,18,20] README[66,65,76,15] 法[150,64,20,18]")];
+    assert_eq!(line_texts(&merge_passes(Some(en), Some(zh))), ["打开 README tail."]);
+    // Unless the English word is garbage itself.
+    let en = vec![boxes("README[66,65,76,15] iR%lJ[150,65,30,15]")];
+    let zh = vec![boxes("打[21,62,18,20] 开[41,62,18,20] README[66,65,76,15] 识[150,64,20,18]")];
+    assert_eq!(line_texts(&merge_passes(Some(en), Some(zh))), ["打开 README 识"]);
+    // Words with punctuation inside are not garbage.
+    for word in ["3.12", "C++", "R&D", "50%", "README-.md", "a/b.rs", "x_y"] {
+        let en = vec![boxes(&format!("README[66,65,76,15] {word}[150,65,30,15]"))];
+        let zh = vec![boxes("打[21,62,18,20] 开[41,62,18,20] README[66,65,76,15] 识[150,64,20,18]")];
+        assert_eq!(line_texts(&merge_passes(Some(en), Some(zh))), [format!("打开 README {word}")], "{word}");
+    }
+}
