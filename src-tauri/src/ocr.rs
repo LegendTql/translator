@@ -197,7 +197,7 @@ mod tests {
         }
 
         println!("readers: {:?}", windows_ocr::reader_tags().unwrap());
-        let names = ["italic_captions", "italic_captions_small", "upright_caption", "chinese", "mixed", "labels"];
+        let names = ["italic_captions", "italic_captions_small", "upright_caption", "chinese", "mixed", "labels", "label_row", "label_row_sub"];
         for name in names {
             for scale in ["", "@2x"] {
                 let file = format!("{name}{scale}.png");

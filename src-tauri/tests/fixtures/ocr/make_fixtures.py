@@ -130,6 +130,23 @@ def labels():
     save("labels", img.crop((0, 0, WIDTH, y + size + MARGIN)))
 
 
+def label_row(name, spacing, subscript):
+    """Caption b's last line with a row of buffer labels right under it, as in a figure."""
+    size = 20
+    img, d = canvas(120)
+    y = paragraph(d, MARGIN, "CR accordingly.", serif(size, italic=True)) + 2
+    big, small = serif(size, italic=True), serif(round(size * 0.7), italic=True)
+    x = 40
+    for i in range(8):
+        if subscript:
+            d.text((x, y), "b", font=big, fill="black")
+            d.text((x + d.textlength("b", font=big), y + round(size * 0.45)), str(i), font=small, fill="black")
+        else:
+            d.text((x, y), f"b{i}", font=big, fill="black")
+        x += spacing
+    save(name, img.crop((0, 0, WIDTH, y + size + MARGIN)))
+
+
 if __name__ == "__main__":
     italic_captions(20, "italic_captions")
     italic_captions(14, "italic_captions_small")
@@ -137,3 +154,5 @@ if __name__ == "__main__":
     chinese()
     mixed()
     labels()
+    label_row("label_row", 80, subscript=False)
+    label_row("label_row_sub", 45, subscript=True)
