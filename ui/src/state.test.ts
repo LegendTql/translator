@@ -552,6 +552,18 @@ describe("state", () => {
       expect(types(fx)).not.toContain("detect");
     });
 
+    it("ctrl_enter_after_restoring_a_picture_entry_keeps_it_a_picture_entry", () => {
+      const picture: Event = { type: "restore", entry: { source_text: "Hello", output: "你好", source: "en", target: "zh-Hans", from_picture: true } };
+      const [s, fx] = ctrlEnterAfter(picture);
+      expect(saves(fx)).toEqual([{ type: "saveHistory", entry: { ...entry, from_picture: true } }]);
+      // Also when the request is checked against the restored result (Ctrl+Enter with the restore flag gone).
+      const [, fx2] = run({ ...s, restored: false }, { type: "translateNow", save: true }, resolved("zh-Hans", "Hello"));
+      expect(saves(fx2)).toEqual([{ type: "saveHistory", entry: { ...entry, from_picture: true } }]);
+      // A new translation of the text is the text view's own.
+      const [s3] = translateAfter({ type: "pickEngine", engine: "google" });
+      expect(savesOnDone(s3)).toEqual([{ type: "saveHistory", entry: { ...entry, engine: "google" } }]);
+    });
+
     it("ctrl_enter_after_restore_keeps_a_non_default_target", () => {
       const [s, fx] = ctrlEnterAfter(restoreOf("en", "ja"));
       expect(saves(fx)).toEqual([{ type: "saveHistory", entry: { ...entry, target: "ja" } }]);

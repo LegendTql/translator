@@ -18,7 +18,8 @@ export interface State {
   fromClipboard: boolean;
   /** The user copied (Ctrl+C in the output, a Copy button) while the request was in flight: no auto-copy for it. */
   manualCopy: boolean;
-  lastOk: { text: string; source: string; target: string; engine: string } | null;
+  /** `from_picture`: a restored picture entry's result, saved again as one. */
+  lastOk: { text: string; source: string; target: string; engine: string; from_picture?: boolean } | null;
   /** `fromClipboard` is the request's own flag, kept when the user edits the text while it streams. */
   inFlight: { text: string; source: string; target: string; engine: string; fromClipboard: boolean; save: boolean } | null;
   /** Ctrl+Enter asked to save this text; consumed by the request it starts (or by an equal finished one). */
@@ -34,7 +35,7 @@ export type Event =
   | { type: "translation"; seq: number; update: Update }
   | { type: "enginesChanged"; engines: string[]; engine: string }
   | { type: "clearInput" } | { type: "clipboardText"; text: string } | { type: "settingsChanged"; autoCopy: boolean } | { type: "manualCopy" }
-  | { type: "restore"; entry: { source_text: string; output: string; source: string; target: string } };
+  | { type: "restore"; entry: { source_text: string; output: string; source: string; target: string; from_picture?: boolean } };
 export type Effect =
   | { type: "scheduleDebounce" } | { type: "cancelDebounce" } | { type: "detect"; text: string }
   | { type: "resolve"; source: SourceChoice; text: string }
@@ -186,7 +187,8 @@ export function update(s: State, e: Event): [State, Effect[]] {
           target: e2.target, targetManual: false, sourceManual: false,
           source: lang ? { kind: "lang", lang } : { kind: "auto" },
           detection: { top: lang, ranked: lang ? [lang] : [] },
-          lastOk: { text: e2.source_text, source: e2.source, target: e2.target, engine: s.engine }, inFlight: null,
+          lastOk: { text: e2.source_text, source: e2.source, target: e2.target, engine: s.engine, from_picture: e2.from_picture ?? false },
+          inFlight: null,
         },
         [{ type: "cancel" }, { type: "cancelDebounce" }],
       ];
