@@ -46,6 +46,27 @@ mod windows_ocr {
     use super::{pick_languages, ReadResult};
 
     pub fn read(png: &[u8]) -> Result<ReadResult, String> {
+        let p = read_passes(png)?;
+        let merged = merge_passes(p.english, p.chinese);
+        Ok(ReadResult { paragraphs: group_paragraphs(&merged), angle: p.angle, chinese_missing: p.chinese_missing })
+    }
+
+    /// What each reader saw, before the passes are merged.
+    pub struct Passes {
+        pub english: Option<Vec<OcrLine>>,
+        pub chinese: Option<Vec<OcrLine>>,
+        pub angle: f64,
+        pub chinese_missing: bool,
+    }
+
+    /// The tags of the installed readers.
+    #[cfg(test)]
+    pub fn reader_tags() -> Result<Vec<String>, String> {
+        let langs = OcrEngine::AvailableRecognizerLanguages().map_err(failed)?;
+        Ok(langs.into_iter().map(|l| l.LanguageTag().map(|t| t.to_string()).unwrap_or_default()).collect())
+    }
+
+    pub fn read_passes(png: &[u8]) -> Result<Passes, String> {
         let bitmap = decode(png).map_err(|_| "This file isn't a picture the app can open.".to_string())?;
         let langs: Vec<Language> = OcrEngine::AvailableRecognizerLanguages().map_err(failed)?.into_iter().collect();
         let tags: Vec<String> = langs
@@ -62,9 +83,6 @@ mod windows_ocr {
             },
         };
         let chinese = zh.map(|i| recognize(&langs[i], &bitmap)).transpose().map_err(failed)?;
-        let english_lines = english.as_ref().map(lines).transpose().map_err(failed)?;
-        let chinese_lines = chinese.as_ref().map(lines).transpose().map_err(failed)?;
-        let merged = merge_passes(english_lines, chinese_lines);
         // The English pass's angle, unless only the Chinese pass ran.
         let angle = english
             .as_ref()
@@ -72,7 +90,12 @@ mod windows_ocr {
             .and_then(|r| r.TextAngle().ok())
             .and_then(|a| a.Value().ok())
             .unwrap_or(0.0);
-        Ok(ReadResult { paragraphs: group_paragraphs(&merged), angle, chinese_missing: zh.is_none() })
+        Ok(Passes {
+            english: english.as_ref().map(lines).transpose().map_err(failed)?,
+            chinese: chinese.as_ref().map(lines).transpose().map_err(failed)?,
+            angle,
+            chinese_missing: zh.is_none(),
+        })
     }
 
     /// Windows errors name the failing call, never the picture or its text.
@@ -133,6 +156,63 @@ mod tests {
     #[test]
     fn bytes_windows_cannot_decode_are_not_a_picture() {
         assert_eq!(read(b"not a picture").unwrap_err(), "This file isn't a picture the app can open.");
+    }
+
+    /// The synthetic pictures in tests/fixtures/ocr (drawn by make_fixtures.py).
+    #[cfg(windows)]
+    fn fixture(name: &str) -> Vec<u8> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ocr").join(name);
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// Prints what each reader sees in each fixture, at 1x and 2x, then the merged lines and the
+    /// paragraphs. Synthetic text only. `cargo test -p translator ocr_diagnostic -- --ignored --nocapture`
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn ocr_diagnostic() {
+        use translator_core::picture::{group_paragraphs, join_words, merge_passes, OcrLine};
+
+        fn show(tag: &str, lines: &[OcrLine]) {
+            for l in lines {
+                let texts: Vec<&str> = l.words.iter().map(|w| w.text.as_str()).collect();
+                let Some(first) = l.words.first() else { continue };
+                let last = l.words.last().unwrap_or(first);
+                let h = l.words.iter().map(|w| w.rect.h).fold(0.0, f64::max);
+                // Gaps between neighbouring words, in line heights.
+                let gaps: Vec<String> = l
+                    .words
+                    .windows(2)
+                    .map(|p| format!("{:.2}", (p[1].rect.x - (p[0].rect.x + p[0].rect.w)) / h))
+                    .collect();
+                println!(
+                    "  [{tag}] x={:.0} y={:.0} w={:.0} h={h:.0} | {} | gaps {}",
+                    first.rect.x,
+                    first.rect.y,
+                    last.rect.x + last.rect.w - first.rect.x,
+                    join_words(&texts),
+                    gaps.join(" ")
+                );
+            }
+        }
+
+        println!("readers: {:?}", windows_ocr::reader_tags().unwrap());
+        let names = ["italic_captions", "italic_captions_small", "upright_caption", "chinese", "mixed", "labels"];
+        for name in names {
+            for scale in ["", "@2x"] {
+                let file = format!("{name}{scale}.png");
+                println!("=== {file}");
+                let p = windows_ocr::read_passes(&fixture(&file)).unwrap();
+                println!("  angle {} chinese_missing {}", p.angle, p.chinese_missing);
+                show("en", p.english.as_deref().unwrap_or_default());
+                show("zh", p.chinese.as_deref().unwrap_or_default());
+                let merged = merge_passes(p.english, p.chinese);
+                show("merged", &merged);
+                for para in group_paragraphs(&merged) {
+                    println!("  [para] {}", para.text);
+                }
+            }
+        }
     }
 
     #[cfg(not(windows))]

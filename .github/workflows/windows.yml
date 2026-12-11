@@ -39,8 +39,23 @@ jobs:
         working-directory: ui
         run: npm run build
 
+      # Picture translate reads with the English and Chinese (Simplified) readers of Windows OCR.
+      - name: Install the Windows OCR languages
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          foreach ($lang in 'en-US', 'zh-CN') {
+            $name = "Language.OCR~~~$lang~0.0.1.0"
+            $before = (Get-WindowsCapability -Online -Name $name).State
+            if ($before -ne 'Installed') { Add-WindowsCapability -Online -Name $name | Out-Host }
+            "$name : $before -> $((Get-WindowsCapability -Online -Name $name).State)"
+          }
+
       - name: Test
         run: cargo test --workspace
+
+      - name: OCR diagnostic
+        run: cargo test -p translator ocr_diagnostic -- --ignored --nocapture
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
