@@ -193,3 +193,52 @@ async fn missing_key() {
     let e = engine(VisionApi::Anthropic, "http://127.0.0.1:1", None);
     assert_eq!(e.read_and_translate(&[1], &fixed()).await.unwrap_err(), EngineError::MissingKey("Vis".into()));
 }
+
+#[tokio::test]
+async fn reply_cut_off_by_the_token_limit() {
+    // The JSON is unfinished: it must not be reported as a reply that could not be understood.
+    let partial = &REPLY[..REPLY.len() / 2];
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "content": [{"type": "text", "text": partial}], "stop_reason": "max_tokens"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "choices": [{"message": {"content": partial}, "finish_reason": "length"}]
+        })))
+        .mount(&server)
+        .await;
+    let cut = EngineError::Api("Vis".into(), "the reply was cut off".into());
+    let e = engine(VisionApi::Anthropic, &server.uri(), Some("k"));
+    assert_eq!(e.read_and_translate(&[1], &fixed()).await.unwrap_err(), cut);
+    let e = engine(VisionApi::OpenAi, &server.uri(), None);
+    assert_eq!(e.read_and_translate(&[1], &fixed()).await.unwrap_err(), cut);
+}
+
+#[tokio::test]
+async fn reply_that_ended_normally_is_parsed() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "content": [{"type": "text", "text": REPLY}], "stop_reason": "end_turn"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "choices": [{"message": {"content": REPLY}, "finish_reason": "stop"}]
+        })))
+        .mount(&server)
+        .await;
+    let e = engine(VisionApi::Anthropic, &server.uri(), Some("k"));
+    assert!(e.read_and_translate(&[1], &fixed()).await.is_ok());
+    let e = engine(VisionApi::OpenAi, &server.uri(), None);
+    assert!(e.read_and_translate(&[1], &fixed()).await.is_ok());
+}

@@ -183,13 +183,17 @@ impl VisionEngine {
         Ok((status, text))
     }
 
-    fn json_reply(&self, status: u16, text: &str, pointer: &str) -> Result<String, EngineError> {
+    /// The reply text at `pointer`. `stop` is where the reply says why it ended and the value
+    /// meaning it hit the token limit: such a reply is cut off, not one that can't be understood.
+    fn json_reply(&self, status: u16, text: &str, pointer: &str, stop: (&str, &str)) -> Result<String, EngineError> {
         if !(200..300).contains(&status) {
             return Err(self.check(status, text));
         }
-        serde_json::from_str::<Value>(text)
-            .ok()
-            .and_then(|v| v.pointer(pointer).and_then(Value::as_str).map(str::to_string))
+        let v = serde_json::from_str::<Value>(text).ok();
+        if v.as_ref().and_then(|v| v.pointer(stop.0)).and_then(Value::as_str) == Some(stop.1) {
+            return Err(EngineError::Api(self.name.clone(), "the reply was cut off".into()));
+        }
+        v.and_then(|v| v.pointer(pointer).and_then(Value::as_str).map(str::to_string))
             .ok_or_else(|| EngineError::Api(self.name.clone(), "the reply could not be understood".into()))
     }
 
@@ -211,7 +215,7 @@ impl VisionEngine {
             .header("anthropic-version", API_VERSION)
             .json(&body);
         let (status, text) = self.send(b).await?;
-        self.json_reply(status, &text, "/content/0/text")
+        self.json_reply(status, &text, "/content/0/text", ("/stop_reason", "max_tokens"))
     }
 
     async fn openai_post(&self, key: Option<&str>, body: &Value) -> Result<(u16, String), EngineError> {
@@ -240,6 +244,6 @@ impl VisionEngine {
             body.as_object_mut().expect("object").remove("temperature");
             (status, text) = self.openai_post(key, &body).await?;
         }
-        self.json_reply(status, &text, "/choices/0/message/content")
+        self.json_reply(status, &text, "/choices/0/message/content", ("/choices/0/finish_reason", "length"))
     }
 }
