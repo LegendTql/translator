@@ -872,7 +872,7 @@ describe("main", () => {
     await flush();
     expect(api.saveHistory).toHaveBeenCalledTimes(1);
     expect(api.saveHistory).toHaveBeenCalledWith({
-      source_text: "Save me please", output: "请保存我", source: "en", target: "zh-Hans", engine: "google-free",
+      source_text: "Save me please", output: "请保存我", source: "en", target: "zh-Hans", engine: "google-free", from_picture: false,
     });
     const toast = byId("toast");
     expect(toast.hidden).toBe(false);
@@ -883,7 +883,7 @@ describe("main", () => {
 describe("history page", () => {
   it("Ctrl+H opens it, rests main shortcuts, and choosing an entry restores it without translating", async () => {
     vi.mocked(api.listHistory).mockResolvedValueOnce([
-      { id: "h1", created_at: Date.now(), source_text: "From history", output: "来自历史", source: "en", target: "zh-Hans", engine: "google-free", starred: false },
+      { id: "h1", created_at: Date.now(), source_text: "From history", output: "来自历史", source: "en", target: "zh-Hans", engine: "google-free", starred: false, from_picture: false },
     ]);
     const input = byId<HTMLTextAreaElement>("input");
     input.value = "keep me";

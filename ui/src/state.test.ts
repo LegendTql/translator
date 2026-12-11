@@ -464,7 +464,7 @@ describe("state", () => {
       run(base(), input(text), { type: "translateNow", save },
         { type: "detected", detection: det("en") }, resolved("zh-Hans", text));
     const finishReq = (s: State, out = "你好"): [State, Effect[]] => run(s, chunk(s, out), done(s));
-    const entry = { source_text: "Hello", output: "你好", source: "en", target: "zh-Hans", engine: "claude" };
+    const entry = { source_text: "Hello", output: "你好", source: "en", target: "zh-Hans", engine: "claude", from_picture: false };
 
     it("ctrl_enter_saves_when_the_translation_finishes", () => {
       const [s] = go(true);

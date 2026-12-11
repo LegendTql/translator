@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HistoryEntry } from "./api";
 
 const mk = (id: string, created_at: number, source_text: string, output: string, starred = false): HistoryEntry => ({
-  id, created_at, source_text, output, source: "en", target: "zh-Hans", engine: "google-free", starred,
+  id, created_at, source_text, output, source: "en", target: "zh-Hans", engine: "google-free", starred, from_picture: false,
 });
 const now = Date.now();
 const day = 86_400_000;

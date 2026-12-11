@@ -37,6 +37,10 @@ export interface Settings {
   clipboard_watch: boolean;
   /** Global shortcut that toggles `clipboard_watch`; empty for none. */
   clipboard_shortcut: string;
+  /** Who reads the text in a picture: Windows OCR or the AI engine. */
+  picture_reader: string;
+  /** `null`, `"claude"` or `"openai:<profile id>"`. */
+  picture_ai_engine: string | null;
 }
 export interface SettingsDto extends Settings {
   keys_set: Record<string, boolean>;
@@ -84,9 +88,30 @@ export const copyMarkdown = (md: string) => (noteWritten(md), writeText(md));
 export const copyFormatted = (html: string, md: string) => (noteWritten(md), writeHtml(html, md));
 export const openExternal = (url: string) => openUrl(url);
 
-export interface HistoryEntry { id: string; created_at: number; source_text: string; output: string; source: string; target: string; engine: string; starred: boolean }
-export type NewHistoryEntry = Pick<HistoryEntry, "source_text" | "output" | "source" | "target" | "engine">;
+export interface HistoryEntry { id: string; created_at: number; source_text: string; output: string; source: string; target: string; engine: string; starred: boolean; from_picture: boolean }
+export type NewHistoryEntry = Pick<HistoryEntry, "source_text" | "output" | "source" | "target" | "engine" | "from_picture">;
 export const listHistory = () => invoke<HistoryEntry[]>("history_list");
 export const saveHistory = (entry: NewHistoryEntry) => invoke<HistoryEntry>("history_save", { entry });
 export const starHistory = (id: string, starred: boolean) => invoke<void>("history_star", { id, starred });
 export const deleteHistory = (id: string) => invoke<void>("history_delete", { id });
+
+export interface PicRect { x: number; y: number; w: number; h: number }
+export interface PicParagraph { rect: PicRect; text: string }
+/** Rects are in the pixels of the PNG that was sent; `angle` is the text skew in degrees. */
+export interface ReadResult { paragraphs: PicParagraph[]; angle: number; chinese_missing: boolean }
+export interface AiPicture {
+  source: string | null;
+  target: string;
+  /** `rect` is `[x0, y0, x1, y1]` on a 0-1000 grid; a `null` translation is left unpainted. */
+  paragraphs: { rect: [number, number, number, number]; text: string; translation: string | null }[];
+}
+
+export const readPicture = (png: Uint8Array) => invoke<ReadResult>("picture_read", png);
+/** A `null` entry means leave that paragraph unpainted. */
+export const translateParagraphs = (engine: string, paragraphs: string[], source: SourceChoice, target: string) =>
+  invoke<(string | null)[]>("picture_translate", { engine, paragraphs, source, target });
+export const aiPicture = (jpeg: Uint8Array, target: string | "auto") =>
+  invoke<AiPicture>("picture_ai", jpeg, { headers: { "x-target": target } });
+/** Resolves false when the user cancels the save dialog. */
+export const savePicture = (png: Uint8Array, fileName: string) =>
+  invoke<boolean>("picture_save", png, { headers: { "x-file-name": encodeURIComponent(fileName) } });

@@ -23,6 +23,8 @@ const base: Settings = {
   layout: "stacked",
   clipboard_watch: false,
   clipboard_shortcut: "Ctrl+Alt+T",
+  picture_reader: "windows",
+  picture_ai_engine: null,
 };
 
 describe("addRule", () => {

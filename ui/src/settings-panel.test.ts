@@ -22,6 +22,8 @@ const dto = {
   layout: "stacked",
   clipboard_watch: false,
   clipboard_shortcut: "Ctrl+Alt+T",
+  picture_reader: "windows",
+  picture_ai_engine: null,
   shortcut_error: null as string | null,
   keys_set: { claude: false, google: false, deepseek: false, deepl: false },
 };

@@ -65,7 +65,7 @@ function translate(s: State): [State, Effect[]] {
   if (s.lastOk && sameRequest(s.lastOk, req)) {
     if (!wantSave) return [s, []];
     const { text, ...rest } = s.lastOk;
-    return [{ ...s, saveFor: null }, [{ type: "saveHistory", entry: { source_text: text, output: s.output, ...rest } }]];
+    return [{ ...s, saveFor: null }, [{ type: "saveHistory", entry: { source_text: text, output: s.output, from_picture: false, ...rest } }]];
   }
   if (s.inFlight && sameRequest(s.inFlight, req)) {
     return wantSave ? [{ ...s, saveFor: null, inFlight: { ...s.inFlight, save: true } }, []] : [s, []];
@@ -131,7 +131,7 @@ export function update(s: State, e: Event): [State, Effect[]] {
     case "translateNow": {
       if (e.save && s.restored && s.lastOk && s.lastOk.text === s.text && s.lastOk.engine === s.engine && !s.inFlight) {
         const { text, ...rest } = s.lastOk;
-        return [s, [{ type: "cancelDebounce" }, { type: "saveHistory", entry: { source_text: text, output: s.output, ...rest } }]];
+        return [s, [{ type: "cancelDebounce" }, { type: "saveHistory", entry: { source_text: text, output: s.output, from_picture: false, ...rest } }]];
       }
       const [n, fx] = startPipeline(e.save && !isBlank(s.text) ? { ...s, saveFor: s.text } : s);
       return [n, [{ type: "cancelDebounce" }, ...fx]];
@@ -204,7 +204,7 @@ export function update(s: State, e: Event): [State, Effect[]] {
           if (s.autoCopy && !fromClipboard && !s.manualCopy && s.output !== "") fx.push({ type: "copy", markdown: s.output });
           if (save && s.output !== "") {
             const { text, ...rest } = req as Request;
-            fx.push({ type: "saveHistory", entry: { source_text: text, output: s.output, ...rest } });
+            fx.push({ type: "saveHistory", entry: { source_text: text, output: s.output, from_picture: false, ...rest } });
           }
           return [n, fx];
         }
