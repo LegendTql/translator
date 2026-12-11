@@ -120,6 +120,12 @@ mod tests {
         assert_eq!(pick_languages::<&str>(&[]), (None, None));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn bytes_windows_cannot_decode_are_not_a_picture() {
+        assert_eq!(read(b"not a picture").unwrap_err(), "This file isn't a picture the app can open.");
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn other_systems_cannot_read_pictures() {
