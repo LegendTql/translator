@@ -10,6 +10,7 @@ use tauri::http::HeaderMap;
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
+use translator_core::engine::list::SPLIT_FAILED;
 use translator_core::engine::vision::{AiPicture, PictureTargets, VisionApi, VisionEngine};
 use translator_core::picture::needs_translation;
 use translator_core::{
@@ -20,15 +21,23 @@ use translator_core::{
 use crate::commands::{build_engine, AppState, CLAUDE_BASE_URL};
 use crate::ocr::{self, ReadResult};
 
-/// The largest picture the page may send (a file or a pasted picture).
-pub(crate) const MAX_PICTURE_BYTES: usize = 20 * 1024 * 1024;
+// The page refuses a file or pasted picture over 20 MB. What it sends here is its own re-encoding,
+// which can be larger (a 3 MB photo can be a 22 MB PNG), so each command has a bound of its own.
+const MIB: usize = 1024 * 1024;
+/// `picture_read`: a PNG at most 4096 px (OCR_MAX_EDGE) on the long edge.
+const MAX_READ_BYTES: usize = 4096 * 4096 * 4 + MIB;
+/// `picture_ai`: a JPEG at most 1568 px (AI_MAX_EDGE) on the long edge.
+const MAX_AI_BYTES: usize = 1568 * 1568 * 4 + MIB;
+/// `picture_save`: the translated picture at its full size, from the app's own canvas.
+const MAX_SAVE_BYTES: usize = 512 * MIB;
+const TOO_LARGE: &str = "The picture is too large to send.";
 const NO_AI_ENGINE: &str = "Choose an AI engine for pictures in Settings › Pictures.";
 const DEFAULT_FILE_NAME: &str = "translated.png";
 
 /// Reads a PNG's text with the reader built into Windows; rects are in the PNG's pixels.
 #[tauri::command(async)]
 pub async fn picture_read(request: Request<'_>) -> Result<ReadResult, String> {
-    let png = picture_bytes(request.body())?.to_vec();
+    let png = picture_bytes(request.body(), MAX_READ_BYTES)?.to_vec();
     blocking(move || ocr::read(&png)).await
 }
 
@@ -51,17 +60,17 @@ pub async fn picture_translate(
 /// `x-target`: `auto`, or the tag of the target the user picked.
 #[tauri::command(async)]
 pub async fn picture_ai(state: State<'_, AppState>, request: Request<'_>) -> Result<AiPicture, String> {
-    let jpeg = picture_bytes(request.body())?;
+    let jpeg = picture_bytes(request.body(), MAX_AI_BYTES)?;
     let fixed = fixed_target(request.headers())?;
     let (engine, targets) = ai_job(&state, fixed)?;
-    engine.read_and_translate(jpeg, &targets).await.map_err(|e| e.to_string())
+    engine.read_and_translate(jpeg, &targets).await.map_err(user_message)
 }
 
 /// Asks where to save a PNG, suggesting the name in header `x-file-name` (URL-encoded), and
 /// writes it there. `false` when the user cancels. The page never gives a path.
 #[tauri::command(async)]
 pub async fn picture_save(window: WebviewWindow, request: Request<'_>) -> Result<bool, String> {
-    let png = picture_bytes(request.body())?.to_vec();
+    let png = picture_bytes(request.body(), MAX_SAVE_BYTES)?.to_vec();
     let name = save_file_name(request.headers());
     blocking(move || {
         let chosen = window
@@ -86,10 +95,10 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
-/// The picture in a raw-body command.
-fn picture_bytes(body: &InvokeBody) -> Result<&[u8], String> {
+/// The picture in a raw-body command, at most `max` bytes.
+fn picture_bytes(body: &InvokeBody, max: usize) -> Result<&[u8], String> {
     match body {
-        InvokeBody::Raw(bytes) if bytes.len() > MAX_PICTURE_BYTES => Err("This picture is over 20 MB.".into()),
+        InvokeBody::Raw(bytes) if bytes.len() > max => Err(TOO_LARGE.into()),
         InvokeBody::Raw(bytes) => Ok(bytes),
         InvokeBody::Json(_) => Err("The picture must be sent as bytes".into()),
     }
@@ -145,7 +154,7 @@ async fn translate_paragraphs(
     let translations = if count == 0 {
         Vec::new()
     } else {
-        engine.translate_list(items, source, target).await.map_err(|e| e.to_string())?
+        engine.translate_list(items, source, target).await.map_err(user_message)?
     };
     if translations.len() != count {
         let reason = "the translations did not match the picture's paragraphs".to_string();
@@ -156,6 +165,15 @@ async fn translate_paragraphs(
         .iter()
         .map(|&w| if w { translations.next().filter(|t| !t.trim().is_empty()) } else { None })
         .collect())
+}
+
+/// An error's message. A message that is already a whole sentence for the user (it names the engine,
+/// or it is the one about keeping paragraphs apart) is shown as it is, not as "<engine> error: <message>".
+fn user_message(e: EngineError) -> String {
+    match e {
+        EngineError::Api(name, msg) if msg.starts_with(name.as_str()) || msg == SPLIT_FAILED => msg,
+        e => e.to_string(),
+    }
 }
 
 fn ai_job(state: &AppState, fixed: Option<TargetLang>) -> Result<(VisionEngine, PictureTargets), String> {
@@ -279,17 +297,39 @@ mod tests {
     #[test]
     fn rejects_json_body() {
         let json = InvokeBody::Json(serde_json::json!({ "picture": [1, 2, 3] }));
-        assert!(picture_bytes(&json).is_err());
+        assert!(picture_bytes(&json, MAX_READ_BYTES).is_err());
         let raw = InvokeBody::Raw(vec![1, 2, 3]);
-        assert_eq!(picture_bytes(&raw).unwrap(), [1, 2, 3]);
+        assert_eq!(picture_bytes(&raw, MAX_READ_BYTES).unwrap(), [1, 2, 3]);
     }
 
     #[test]
-    fn rejects_oversized_body() {
-        let big = InvokeBody::Raw(vec![0; MAX_PICTURE_BYTES + 1]);
-        assert_eq!(picture_bytes(&big).unwrap_err(), "This picture is over 20 MB.");
-        let limit = InvokeBody::Raw(vec![0; MAX_PICTURE_BYTES]);
-        assert_eq!(picture_bytes(&limit).unwrap().len(), MAX_PICTURE_BYTES);
+    fn each_command_has_its_own_size_limit() {
+        for max in [MAX_READ_BYTES, MAX_AI_BYTES] {
+            assert_eq!(picture_bytes(&InvokeBody::Raw(vec![0; max]), max).unwrap().len(), max);
+            assert_eq!(picture_bytes(&InvokeBody::Raw(vec![0; max + 1]), max).unwrap_err(), TOO_LARGE);
+        }
+        // A 4096-px RGBA picture fits the read limit; the AI limit fits a 1568-px one.
+        assert!(MAX_READ_BYTES > 4096 * 4096 * 4);
+        assert!(MAX_AI_BYTES > 1568 * 1568 * 4);
+        assert_eq!(MAX_SAVE_BYTES, 512 * 1024 * 1024);
+        // The app's own PNG of a 12 MP photo (about 22 MB) is over the 20 MB a file may be, and is read and saved.
+        let photo = InvokeBody::Raw(vec![0; 22 * MIB]);
+        assert_eq!(picture_bytes(&photo, MAX_READ_BYTES).unwrap().len(), 22 * MIB);
+        assert_eq!(picture_bytes(&photo, MAX_SAVE_BYTES).unwrap().len(), 22 * MIB);
+    }
+
+    #[test]
+    fn whole_sentences_are_shown_without_the_engine_prefix() {
+        let rejected = "Claude can't read pictures with this model. Choose a model that accepts images.";
+        assert_eq!(user_message(EngineError::Api("Claude".into(), rejected.into())), rejected);
+        assert_eq!(user_message(EngineError::Api("DeepL".into(), SPLIT_FAILED.into())), SPLIT_FAILED);
+        assert_eq!(
+            SPLIT_FAILED,
+            "Couldn't keep the picture's paragraphs apart in the translation. Try again or use another engine."
+        );
+        // Other errors keep their usual text.
+        assert_eq!(user_message(EngineError::Api("Claude".into(), "the reply was cut off".into())), "Claude error: the reply was cut off");
+        assert_eq!(user_message(EngineError::MissingKey("Claude".into())), "No API key set for Claude — open Settings");
     }
 
     fn headers(name: &'static str, value: &'static str) -> HeaderMap {

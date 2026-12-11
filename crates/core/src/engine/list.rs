@@ -8,6 +8,9 @@ use crate::{SourceChoice, TargetLang};
 
 /// Most items translated one request each when the marker reply can't be split.
 const MAX_FALLBACK_ITEMS: usize = 40;
+/// The error when the reply can't be split and there are too many items to send one by one.
+pub const SPLIT_FAILED: &str =
+    "Couldn't keep the picture's paragraphs apart in the translation. Try again or use another engine.";
 
 /// Translates `items` for an LLM engine in one request, each item behind an `@@P<n>@@` marker.
 /// If the reply's markers are not exactly 1..=N in order, every item is translated alone.
@@ -31,10 +34,7 @@ pub async fn via_markers<T: Translator + ?Sized>(
         return Ok(parts);
     }
     if items.len() > MAX_FALLBACK_ITEMS {
-        return Err(EngineError::Api(
-            t.display_name(),
-            "Couldn't keep the picture's paragraphs apart in the translation. Try again or use another engine.".into(),
-        ));
+        return Err(EngineError::Api(t.display_name(), SPLIT_FAILED.into()));
     }
     let mut out = Vec::with_capacity(items.len());
     for text in items {

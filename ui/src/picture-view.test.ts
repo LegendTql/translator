@@ -246,7 +246,7 @@ describe("picture view", () => {
     await openPicture(png(), "a.png", aiCtx());
     const error = byId("picture-error");
     expect(error.hidden).toBe(false);
-    expect(error.textContent).toContain("Claude can't read pictures with this model. Choose a model that accepts images.");
+    expect(error.textContent).toBe("Claude can't read pictures with this model. Choose a model that accepts images.");
     const fallback = byId<HTMLButtonElement>("picture-fallback");
     expect(fallback.hidden).toBe(false);
     expect(fallback.textContent).toBe("Read with Windows instead");
@@ -261,6 +261,13 @@ describe("picture view", () => {
     fallback.click();
     await flush();
     expect(api.readPicture).toHaveBeenCalledTimes(1);
+  });
+
+  it("a translation error is shown exactly as sent", async () => {
+    const split = "Couldn't keep the picture's paragraphs apart in the translation. Try again or use another engine.";
+    vi.mocked(api.translateParagraphs).mockRejectedValue(split);
+    await openPicture(png(), "a.png", ctx());
+    expect(byId("picture-error").textContent).toBe(split);
   });
 
   it("no text found", async () => {
@@ -287,6 +294,26 @@ describe("picture view", () => {
     expect(byId("picture-error").textContent).toBe("This picture is over 20 MB.");
     expect(createImageBitmap).not.toHaveBeenCalled();
     expect(api.readPicture).not.toHaveBeenCalled();
+  });
+
+  it("the 20 MB limit is the file's: the app's own larger PNGs are still read and saved", async () => {
+    // A 3 MB photo whose PNG re-encodings (for reading and for Save) are 22 MB each.
+    const big = 22 * 1024 * 1024;
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (cb: BlobCallback, type?: string) {
+      cb(new Blob([new Uint8Array(big)], { type: type ?? "image/png" }));
+    };
+    try {
+      await openPicture(new File([new Uint8Array(3 * 1024 * 1024)], "photo.jpg", { type: "image/jpeg" }), "photo.jpg", ctx());
+      expect(vi.mocked(api.readPicture).mock.calls[0][0].length).toBe(big);
+      byId("picture-save").click();
+      await flush();
+      expect(vi.mocked(api.savePicture).mock.calls[0][0].length).toBe(big);
+      expect(byId("picture-error").hidden).toBe(true);
+      expect(byId("toast").textContent).toBe("Picture saved");
+    } finally {
+      HTMLCanvasElement.prototype.toBlob = toBlob;
+    }
   });
 
   it("a file that isn't a picture, or one that can't be decoded, shows the load error", async () => {
