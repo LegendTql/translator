@@ -1127,14 +1127,19 @@ describe("picture", () => {
     paste([png()]);
     await flush();
     vi.mocked(api.saveHistory).mockClear();
-    vi.mocked(api.translate).mockClear();
+    // Ctrl+Enter on typed text would start detecting at once (synchronously); the typed text's own debounce
+    // may run later, so only the key's immediate effect is checked.
+    vi.mocked(api.detect).mockClear();
     key("Enter");
+    expect(api.detect).not.toHaveBeenCalled();
     await flush();
     expect(api.saveHistory).not.toHaveBeenCalled();
     finish(["第一", "第二"]);
     await flush();
+    vi.mocked(api.detect).mockClear();
     const ev = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true });
     window.dispatchEvent(ev);
+    expect(api.detect).not.toHaveBeenCalled();
     await flush();
     expect(ev.defaultPrevented).toBe(true);
     expect(api.saveHistory).toHaveBeenCalledTimes(1);
@@ -1142,7 +1147,6 @@ describe("picture", () => {
       source_text: "First\n\nSecond", output: "第一\n\n第二", source: "en", target: "zh-Hans", engine: byId<HTMLSelectElement>("engine").value, from_picture: true,
     });
     expect(byId("toast").textContent).toBe("Saved to history");
-    expect(api.translate).not.toHaveBeenCalled();
   });
 
   it("Ctrl+O and the header button open the file dialog; a chosen file opens", async () => {
@@ -1227,13 +1231,17 @@ describe("picture", () => {
     const target = byId<HTMLSelectElement>("target");
     expect(target.value).toBe("zh-Hans");
     expect(byId("status").hidden).toBe(true);
+    // Picking a target for typed text would translate it at once (synchronously); checked before any debounce can run.
+    const input = byId<HTMLTextAreaElement>("input");
+    input.value = "typed text";
+    input.dispatchEvent(new Event("input"));
     vi.mocked(api.translate).mockClear();
     target.value = "en-US";
     target.dispatchEvent(new Event("change"));
+    expect(api.translate).not.toHaveBeenCalled();
     await flush();
     expect(vi.mocked(api.translateParagraphs).mock.calls.at(-1)![3]).toBe("en-US");
     expect(target.value).toBe("en-US");
-    expect(api.translate).not.toHaveBeenCalled();
     // Ctrl+E picks the next engine for typed text and translates the picture with it.
     const before = vi.mocked(api.translateParagraphs).mock.calls.length;
     key("e");
