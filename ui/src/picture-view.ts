@@ -298,6 +298,8 @@ function finish(p: Picture, translations: (string | null)[]): void {
 function fail(my: number, message: string, offerWindows = false): void {
   if (my !== seq || !pic) return;
   pic.phase = "error";
+  // The original picture, not an older translation, goes with the error.
+  pic.painted = [];
   setStatus("");
   setError(message, offerWindows && !pic.fellBack);
   paintScreen();
@@ -305,17 +307,21 @@ function fail(my: number, message: string, offerWindows = false): void {
 
 // ---- Drawing ----
 
-/** The picture at `size`, encoded; a JPEG gets a white background, as it has no transparency. */
+/** The picture at `w`×`h` over white: transparent areas would otherwise read as black. */
+function overWhite(c: HTMLCanvasElement, bitmap: ImageBitmap, w: number, h: number): CanvasRenderingContext2D {
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, w, h);
+  g.drawImage(bitmap, 0, 0, w, h);
+  return g;
+}
+
+/** The picture at `size` (over white), encoded. */
 async function encode(p: Picture, size: { w: number; h: number }, type: string, quality?: number): Promise<Uint8Array> {
   const c = document.createElement("canvas");
-  c.width = size.w;
-  c.height = size.h;
-  const g = c.getContext("2d")!;
-  if (type === "image/jpeg") {
-    g.fillStyle = "#fff";
-    g.fillRect(0, 0, size.w, size.h);
-  }
-  g.drawImage(p.bitmap!, 0, 0, size.w, size.h);
+  overWhite(c, p.bitmap!, size.w, size.h);
   return new Uint8Array(await (await toBlob(c, type, quality)).arrayBuffer());
 }
 
@@ -327,11 +333,7 @@ const fontAt = (px: number) => `${px}px ${FONT}`;
 /** Background colours (sampled from the original) and fitted text for every paragraph with a translation. */
 function layout(p: Picture): Painted[] {
   if (!p.translations || !p.bitmap) return [];
-  const source = document.createElement("canvas");
-  source.width = p.w;
-  source.height = p.h;
-  const g = source.getContext("2d")!;
-  g.drawImage(p.bitmap, 0, 0);
+  const g = overWhite(document.createElement("canvas"), p.bitmap, p.w, p.h);
   const measure = (t: string, px: number) => {
     g.font = fontAt(px);
     return g.measureText(t).width;
@@ -371,14 +373,21 @@ function paint(g: CanvasRenderingContext2D, bitmap: ImageBitmap, w: number, h: n
   g.textBaseline = "top";
   for (const it of items) {
     const { x, y, w: rw, h: rh } = it.rect;
+    const patch = [x - PATCH_PAD, y - PATCH_PAD, rw + 2 * PATCH_PAD, rh + 2 * PATCH_PAD] as const;
     g.fillStyle = `rgb(${it.bg.join(",")})`;
-    g.fillRect(x - PATCH_PAD, y - PATCH_PAD, rw + 2 * PATCH_PAD, rh + 2 * PATCH_PAD);
+    g.fillRect(...patch);
+    // A token too long to wrap is cut at the patch's edge rather than painted over the picture.
+    g.save();
+    g.beginPath();
+    g.rect(...patch);
+    g.clip();
     g.fillStyle = textColor(it.bg);
     g.font = fontAt(it.px);
     const line = it.px * LINE_HEIGHT;
     // The block is centred vertically in the box; each line sits in the middle of its line box.
     const top = y + Math.max(0, (rh - it.lines.length * line) / 2) + (line - it.px) / 2;
     it.lines.forEach((text, i) => g.fillText(text, x, top + i * line));
+    g.restore();
   }
   g.restore();
 }
@@ -446,8 +455,10 @@ async function copyText(): Promise<void> {
   }
 }
 
+/** Every phase change sets the status, so the buttons follow the phase here too. */
 function setStatus(text: string): void {
   view().status.textContent = text;
+  syncButtons();
 }
 
 function setError(message: string, offerWindows = false): void {

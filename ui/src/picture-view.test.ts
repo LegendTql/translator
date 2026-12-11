@@ -42,6 +42,9 @@ function fakeContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
     restore: rec("restore"),
     translate: rec("translate"),
     rotate: rec("rotate"),
+    beginPath: rec("beginPath"),
+    rect: rec("rect"),
+    clip: rec("clip"),
     measureText(this: { font: string }, t: string) {
       return { width: t.length * parseFloat(this.font) * 0.5 };
     },
@@ -144,6 +147,19 @@ describe("picture view", () => {
     expect(byId<HTMLCanvasElement>("picture-canvas").width).toBe(8192);
   });
 
+  it("transparent areas are white for reading and for sampling the background", async () => {
+    await openPicture(png(), "a.png", ctx());
+    const off = [...new Set(calls.map((c) => c.canvas))].filter((c) => c !== byId("picture-canvas"));
+    // The picture read by Windows, and the copy the patch colours are sampled from.
+    expect(off).toHaveLength(2);
+    for (const canvas of off) {
+      const ops = calls.filter((c) => c.canvas === canvas);
+      expect(ops.slice(0, 2).map((c) => c.op)).toEqual(["fillRect", "drawImage"]);
+      expect(ops[0].args).toEqual([0, 0, 800, 600]);
+      expect(canvas.getContext("2d")!.fillStyle).toBe("#fff");
+    }
+  });
+
   it("shows Reading… and then Translating…", async () => {
     let finishRead: (r: ReadResult) => void = () => {};
     let finishTranslate: (t: (string | null)[]) => void = () => {};
@@ -208,6 +224,32 @@ describe("picture view", () => {
     await flush();
     expect(api.readPicture).toHaveBeenCalledTimes(1);
     expect(vi.mocked(api.translateParagraphs).mock.calls[2]).toEqual(["claude", ["Hello world"], { kind: "lang", lang: "en" }, "en-US"]);
+  });
+
+  it("a failed re-translation shows the error over the original picture, with the buttons off meanwhile", async () => {
+    const buttons = () => ["picture-copy-image", "picture-save", "picture-copy-text"].map((id) => byId<HTMLButtonElement>(id).disabled);
+    await openPicture(png(), "a.png", ctx());
+    expect(painted()).toEqual(["T:Hello world"]);
+    expect(buttons()).toEqual([false, false, false]);
+    let reject: (e: unknown) => void = () => {};
+    vi.mocked(api.translateParagraphs).mockReturnValue(new Promise((_, r) => (reject = r)));
+    onSelectionChanged("google-free", "en-US", true);
+    await flush();
+    expect(statusText()).toBe("Translating…");
+    expect(buttons()).toEqual([true, true, true]);
+    calls = [];
+    reject("Google Translate (free) is unavailable right now — try again later or switch engine (Ctrl+E)");
+    await flush();
+    expect(byId("picture-error").textContent).toBe("Google Translate (free) is unavailable right now — try again later or switch engine (Ctrl+E)");
+    expect(screen().some((c) => c.op === "drawImage")).toBe(true);
+    expect(painted()).toEqual([]);
+    expect(patches()).toEqual([]);
+    expect(buttons()).toEqual([true, true, true]);
+    // Hold Space and release: still only the original.
+    calls = [];
+    byId("picture-original").dispatchEvent(new Event("pointerdown"));
+    byId("picture-original").dispatchEvent(new Event("pointerup"));
+    expect(painted()).toEqual([]);
   });
 
   it("a manual target from the text view is used without resolving", async () => {
@@ -344,6 +386,17 @@ describe("picture view", () => {
     await openPicture(png(), "a.png", ctx());
     expect(painted()).toEqual(["一"]);
     expect(patches()).toHaveLength(1);
+  });
+
+  it("each paragraph's text is clipped to its patch", async () => {
+    // One token far wider than the box, which wrapping can't break.
+    vi.mocked(api.translateParagraphs).mockResolvedValue(["x".repeat(500)]);
+    await openPicture(png(), "a.png", ctx());
+    const ops = screen().filter((c) => c.op !== "drawImage" && c.op !== "clearRect");
+    const at = ops.findIndex((c) => c.op === "fillText");
+    expect(ops.slice(at - 5, at + 2).map((c) => c.op)).toEqual(["fillRect", "save", "beginPath", "rect", "clip", "fillText", "restore"]);
+    const patch = ops[at - 5].args;
+    expect(ops[at - 2].args).toEqual(patch);
   });
 
   it("a skewed picture is painted rotated about its centre", async () => {
