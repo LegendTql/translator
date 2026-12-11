@@ -11,6 +11,7 @@ pub mod prompt;
 pub mod segments;
 pub mod sse;
 pub mod tokens;
+pub mod vision;
 
 use std::fmt;
 use std::pin::Pin;
@@ -164,7 +165,7 @@ pub fn map_http_status(engine: &str, status: u16, body: &str) -> EngineError {
     }
 }
 
-fn body_message(body: &str) -> String {
+pub(crate) fn body_message(body: &str) -> String {
     let from_json = serde_json::from_str::<serde_json::Value>(body).ok().and_then(|v| {
         v.pointer("/error/message")
             .or_else(|| v.get("message"))
