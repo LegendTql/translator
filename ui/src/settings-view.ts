@@ -9,6 +9,7 @@ export type SettingsRows = Pick<
   Settings,
   | "rules" | "fallback_target" | "fallback_target_alt" | "default_engine" | "debounce_ms" | "claude_model" | "deepseek_model" | "openai_profiles" | "proxy_url" | "auto_copy"
   | "theme_mode" | "accent" | "ui_font" | "code_font" | "font_size" | "layout" | "clipboard_watch" | "clipboard_shortcut"
+  | "picture_reader" | "picture_ai_engine"
 >;
 
 /** Appends a rule for the first source without one, targeting `fallback`; unchanged if all have one. */
@@ -23,6 +24,11 @@ const DEBOUNCE_DEFAULT = 700;
 /** An empty or non-numeric field gives the default; others are clamped to the allowed range. */
 export function clampDebounce(v: number): number {
   return Number.isFinite(v) && v !== 0 ? Math.min(DEBOUNCE_MAX, Math.max(DEBOUNCE_MIN, Math.round(v))) : DEBOUNCE_DEFAULT;
+}
+
+/** Options for the picture AI engine select: none, Claude, then every profile (saved or not). */
+export function pictureEngineChoices(profiles: OpenAiProfile[]): [string, string][] {
+  return [["", "None"], ["claude", "Claude"], ...profiles.map((p): [string, string] => [`openai:${p.id}`, p.name.trim() || "(unnamed profile)"])];
 }
 
 /** Options for the default-engine select: built-in engines plus every profile (saved or not). */
@@ -164,6 +170,8 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       layout: dto.layout,
       clipboard_watch: dto.clipboard_watch,
       clipboard_shortcut: dto.clipboard_shortcut,
+      picture_reader: dto.picture_reader,
+      picture_ai_engine: dto.picture_ai_engine,
     };
     // What Cancel and Esc go back to: the theme as last saved.
     let savedTheme = themeOf(dto);
@@ -250,23 +258,44 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
           const link = removeKeyLink(k, drawProfiles);
           if (link) keyWrap.append(link);
           return h("div", { className: "profile" },
-            field("Name", text(p.name, (v) => ((p.name = v), drawDefault()))),
+            field("Name", text(p.name, (v) => ((p.name = v), drawEngineChoices()))),
             field("Base URL", text(p.base_url, (v) => (p.base_url = v))),
             field("Model", text(p.model, (v) => (p.model = v))),
             field("API key (optional)", keyWrap),
             button("Remove profile", () => {
               rows.openai_profiles.splice(i, 1);
               drawProfiles();
-              drawDefault();
+              drawEngineChoices();
             }),
           );
         }),
       );
     }
 
+    // Pictures: who reads the text; the AI engine counts only in AI mode.
+    const readerSelect = select([["windows", "Windows (free, on this PC)"], ["ai", "AI"]], rows.picture_reader, (v) => {
+      rows.picture_reader = v;
+      aiEngineSelect.disabled = v !== "ai";
+    });
+    const aiEngineSelect = h("select");
+    aiEngineSelect.disabled = rows.picture_reader !== "ai";
+    aiEngineSelect.addEventListener("change", () => (rows.picture_ai_engine = aiEngineSelect.value || null));
+    function drawAiEngine(): void {
+      const options = pictureEngineChoices(rows.openai_profiles);
+      aiEngineSelect.replaceChildren(...options.map(([v, t]) => Object.assign(document.createElement("option"), { value: v, textContent: t })));
+      // A removed profile is no longer a choice.
+      if (!options.some(([id]) => id === rows.picture_ai_engine)) rows.picture_ai_engine = null;
+      aiEngineSelect.value = rows.picture_ai_engine ?? "";
+    }
+    // Profiles feed both engine lists.
+    const drawEngineChoices = () => {
+      drawDefault();
+      drawAiEngine();
+    };
+
     drawRules();
     drawProfiles();
-    drawDefault();
+    drawEngineChoices();
 
     const proxy = text(rows.proxy_url ?? "", (v) => (rows.proxy_url = v));
     Object.assign(proxy, { placeholder: "e.g. http://127.0.0.1:7890", autocomplete: "off", spellcheck: false });
@@ -446,7 +475,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
           button("Add profile", () => {
             rows.openai_profiles.push({ id: crypto.randomUUID(), name: "", base_url: "", model: "" });
             drawProfiles();
-            drawDefault();
+            drawEngineChoices();
           }),
         ),
       ),
@@ -459,6 +488,11 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
         field("Shortcut", shortcut),
         h("p", { className: "help", textContent: "Click and press a combination. Backspace removes it. Works from any app." }),
         ...(dto.shortcut_error ? [h("p", { className: "help error", role: "alert", textContent: dto.shortcut_error })] : []),
+      ),
+      group("Pictures",
+        field("Read text with", readerSelect),
+        field("AI engine", aiEngineSelect),
+        h("p", { className: "help", textContent: "AI mode sends the picture to the AI engine. Windows mode keeps it on this PC; only the text it reads is sent for translation." }),
       ),
       group("Behavior",
         field("Debounce (ms)", debounce),

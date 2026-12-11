@@ -26,6 +26,8 @@ const settingsDto = {
   layout: "stacked",
   clipboard_watch: false,
   clipboard_shortcut: "Ctrl+Alt+T",
+  picture_reader: "windows",
+  picture_ai_engine: null,
   shortcut_error: null,
   keys_set: { claude: true },
 };
@@ -63,6 +65,10 @@ vi.mock("./api", () => ({
   listHistory: vi.fn(async () => []),
   starHistory: vi.fn(async () => undefined),
   deleteHistory: vi.fn(async () => undefined),
+  readPicture: vi.fn(async () => ({ paragraphs: [], angle: 0, chinese_missing: false })),
+  translateParagraphs: vi.fn(async (_e: string, ps: string[]) => ps.map((p) => `T:${p}`)),
+  aiPicture: vi.fn(),
+  savePicture: vi.fn(async () => true),
 }));
 
 // The window's focus and resize callbacks, as main.ts registered them.
@@ -154,6 +160,17 @@ async function typeAndTranslate(text: string): Promise<void> {
 beforeAll(async () => {
   // jsdom has no scrollIntoView; quick jump scrolls the output highlight into view.
   Element.prototype.scrollIntoView = () => {};
+  // jsdom has no canvas or image decoding: the picture view gets stand-ins.
+  HTMLCanvasElement.prototype.getContext = function () {
+    return {
+      font: "10px sans-serif",
+      drawImage() {}, fillRect() {}, clearRect() {}, fillText() {}, save() {}, restore() {}, translate() {}, rotate() {},
+      measureText: (t: string) => ({ width: t.length * 5 }),
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255) }),
+    };
+  } as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.toBlob = (cb: BlobCallback, type?: string) => cb(new Blob(["x"], { type }));
+  globalThis.createImageBitmap = (async () => ({ width: 400, height: 300, close() {} })) as unknown as typeof createImageBitmap;
   // A stored share outside the allowed range is clamped when restored.
   localStorage.setItem("translator.split", "90");
   // Narrow-window match, switchable by the tests below.
@@ -808,7 +825,7 @@ describe("main", () => {
       await flush();
       const saved = { ...settingsDto, clipboard_watch: true, clipboard_shortcut: "Ctrl+Shift+Y" } as unknown as api.SettingsDto;
       vi.mocked(api.getSettings).mockResolvedValue(saved);
-      [...document.querySelectorAll("button")].find((b) => b.textContent === "Save")!.click();
+      [...document.querySelectorAll<HTMLButtonElement>(".settings-panel button")].find((b) => b.textContent === "Save")!.click();
       await flush();
       vi.mocked(api.getSettings).mockResolvedValue(settingsDto as unknown as api.SettingsDto);
       expect(btn.getAttribute("aria-pressed")).toBe("true");
@@ -998,5 +1015,248 @@ describe("help page", () => {
     await flush();
     expect(document.querySelectorAll(".overlay")).toHaveLength(1);
     expect(document.querySelector(".help-panel")).not.toBeNull();
+  });
+});
+
+describe("picture", () => {
+  const png = (name = "shot.png") => new File([new Uint8Array([1, 2, 3])], name, { type: "image/png" });
+  const two = { paragraphs: [{ text: "First", rect: { x: 0, y: 0, w: 300, h: 40 } }, { text: "Second", rect: { x: 0, y: 60, w: 300, h: 40 } }], angle: 0, chinese_missing: false };
+  const esc = (target: EventTarget = window) =>
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  const space = (type: "keydown" | "keyup", target: EventTarget = window) =>
+    target.dispatchEvent(new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true, cancelable: true }));
+  const pictureOpen = () => !byId("picture").hidden;
+  function paste(files: File[], types = files.length ? ["Files"] : []): Event {
+    const e = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "clipboardData", { value: { files, types, getData: () => "" } });
+    byId("input").dispatchEvent(e);
+    return e;
+  }
+  function drop(files: File[]): Event {
+    const e = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "dataTransfer", { value: { files, types: ["Files"] } });
+    window.dispatchEvent(e);
+    return e;
+  }
+
+  afterEach(async () => {
+    for (let i = 0; i < 3 && document.querySelector(".overlay"); i++) {
+      esc(document);
+      await flush();
+    }
+    if (pictureOpen()) esc();
+    await flush();
+    vi.mocked(api.readPicture).mockReset().mockResolvedValue({ paragraphs: [], angle: 0, chinese_missing: false });
+    vi.mocked(api.translateParagraphs).mockReset().mockImplementation(async (_e, ps) => ps.map((p) => `T:${p}`));
+  });
+
+  it("the header has the Open image button before History, and a hidden file input for pictures", () => {
+    const open = byId<HTMLButtonElement>("open-image");
+    expect(open.nextElementSibling).toBe(byId("history"));
+    expect(open.title).toBe("Open image (Ctrl+O)");
+    expect(open.getAttribute("aria-label")).toBe("Open image");
+    const file = byId<HTMLInputElement>("image-file");
+    expect(file.type).toBe("file");
+    expect(file.hidden).toBe(true);
+    expect(file.accept).toBe("image/png,image/jpeg,image/bmp,image/gif,image/webp,.png,.jpg,.jpeg,.bmp,.gif,.webp");
+    expect(byId("picture").parentElement).toBe(byId("stack").parentElement);
+  });
+
+  it("paste with image and no text opens picture", async () => {
+    vi.mocked(api.readPicture).mockResolvedValue(two);
+    const e = paste([png()]);
+    await flush();
+    expect(e.defaultPrevented).toBe(true);
+    expect(pictureOpen()).toBe(true);
+    expect(byId("stack").hidden).toBe(true);
+    expect(api.readPicture).toHaveBeenCalledTimes(1);
+  });
+
+  it("paste with text does not", async () => {
+    const e = paste([png()], ["Files", "text/html", "text/plain"]);
+    await flush();
+    expect(e.defaultPrevented).toBe(false);
+    expect(pictureOpen()).toBe(false);
+    expect(api.readPicture).not.toHaveBeenCalled();
+    // An HTML fragment alone is not text.
+    paste([png()], ["Files", "text/html"]);
+    await flush();
+    expect(pictureOpen()).toBe(true);
+  });
+
+  it("drop of a .txt shows the error", async () => {
+    const e = drop([new File(["hello"], "notes.txt", { type: "text/plain" })]);
+    await flush();
+    expect(e.defaultPrevented).toBe(true);
+    expect(pictureOpen()).toBe(true);
+    expect(byId("picture-error").textContent).toBe("This file isn't a picture the app can open.");
+    expect(api.readPicture).not.toHaveBeenCalled();
+    drop([png("photo.png")]);
+    await flush();
+    expect(byId("picture-error").hidden).toBe(true);
+    expect(api.readPicture).toHaveBeenCalledTimes(1);
+  });
+
+  it("esc restores the text view", async () => {
+    const input = byId<HTMLTextAreaElement>("input");
+    input.value = "typed before the picture";
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    const output = byId("output").textContent;
+    paste([png()]);
+    await flush();
+    expect(pictureOpen()).toBe(true);
+    expect(document.querySelector<HTMLElement>("footer.foot")!.hidden).toBe(true);
+    esc();
+    await flush();
+    expect(pictureOpen()).toBe(false);
+    expect(byId("stack").hidden).toBe(false);
+    expect(document.querySelector<HTMLElement>("footer.foot")!.hidden).toBe(false);
+    expect(input.value).toBe("typed before the picture");
+    expect(byId("output").textContent).toBe(output);
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("ctrl+enter saves picture text", async () => {
+    const input = byId<HTMLTextAreaElement>("input");
+    input.value = "typed text stays out of it";
+    input.dispatchEvent(new Event("input"));
+    let finish: (t: (string | null)[]) => void = () => {};
+    vi.mocked(api.readPicture).mockResolvedValue(two);
+    vi.mocked(api.translateParagraphs).mockReturnValue(new Promise((r) => (finish = r)));
+    paste([png()]);
+    await flush();
+    vi.mocked(api.saveHistory).mockClear();
+    vi.mocked(api.translate).mockClear();
+    key("Enter");
+    await flush();
+    expect(api.saveHistory).not.toHaveBeenCalled();
+    finish(["第一", "第二"]);
+    await flush();
+    const ev = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(ev);
+    await flush();
+    expect(ev.defaultPrevented).toBe(true);
+    expect(api.saveHistory).toHaveBeenCalledTimes(1);
+    expect(api.saveHistory).toHaveBeenCalledWith({
+      source_text: "First\n\nSecond", output: "第一\n\n第二", source: "en", target: "zh-Hans", engine: byId<HTMLSelectElement>("engine").value, from_picture: true,
+    });
+    expect(byId("toast").textContent).toBe("Saved to history");
+    expect(api.translate).not.toHaveBeenCalled();
+  });
+
+  it("Ctrl+O and the header button open the file dialog; a chosen file opens", async () => {
+    const file = byId<HTMLInputElement>("image-file");
+    const click = vi.spyOn(file, "click").mockImplementation(() => {});
+    key("o");
+    expect(click).toHaveBeenCalledTimes(1);
+    byId("open-image").click();
+    expect(click).toHaveBeenCalledTimes(2);
+    // Not while a page is open.
+    key("h");
+    await flush();
+    key("o");
+    expect(click).toHaveBeenCalledTimes(2);
+    esc(document);
+    await flush();
+    Object.defineProperty(file, "files", { value: [png("chosen.png")], configurable: true });
+    file.dispatchEvent(new Event("change"));
+    await flush();
+    expect(pictureOpen()).toBe(true);
+    expect(api.readPicture).toHaveBeenCalledTimes(1);
+    click.mockRestore();
+  });
+
+  it("Ctrl+D, Ctrl+L and Ctrl+M do nothing while the picture is open", async () => {
+    const input = byId<HTMLTextAreaElement>("input");
+    input.value = "keep this";
+    input.dispatchEvent(new Event("input"));
+    paste([png()]);
+    await flush();
+    const pressed = byId("view-rendered").getAttribute("aria-pressed");
+    key("l");
+    key("m");
+    key("d");
+    await flush();
+    expect(input.value).toBe("keep this");
+    expect(byId("view-rendered").getAttribute("aria-pressed")).toBe(pressed);
+    expect(pictureOpen()).toBe(true);
+  });
+
+  it("a page opens over the picture: its Esc closes only the page, and Space rests while it is open", async () => {
+    vi.mocked(api.readPicture).mockResolvedValue(two);
+    paste([png()]);
+    await flush();
+    key("h");
+    await flush();
+    expect(document.querySelector(".history-panel")).not.toBeNull();
+    space("keydown");
+    expect(byId("picture-original").getAttribute("aria-pressed")).toBe("false");
+    space("keyup");
+    esc(document.activeElement ?? document);
+    await flush();
+    expect(document.querySelector(".history-panel")).toBeNull();
+    expect(pictureOpen()).toBe(true);
+    esc();
+    await flush();
+    expect(pictureOpen()).toBe(false);
+  });
+
+  it("hold Space shows the original; not while typing in a select", async () => {
+    vi.mocked(api.readPicture).mockResolvedValue(two);
+    paste([png()]);
+    await flush();
+    const button = byId("picture-original");
+    const down = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    window.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    space("keyup");
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    space("keydown", byId("target"));
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    // Esc in an open select is the select's.
+    esc(byId("engine"));
+    expect(pictureOpen()).toBe(true);
+  });
+
+  it("the target menu re-translates the picture and shows its target; the text view keeps its own", async () => {
+    vi.mocked(api.readPicture).mockResolvedValue(two);
+    paste([png()]);
+    await flush();
+    const target = byId<HTMLSelectElement>("target");
+    expect(target.value).toBe("zh-Hans");
+    expect(byId("status").hidden).toBe(true);
+    vi.mocked(api.translate).mockClear();
+    target.value = "en-US";
+    target.dispatchEvent(new Event("change"));
+    await flush();
+    expect(vi.mocked(api.translateParagraphs).mock.calls.at(-1)![3]).toBe("en-US");
+    expect(target.value).toBe("en-US");
+    expect(api.translate).not.toHaveBeenCalled();
+    // Ctrl+E picks the next engine for typed text and translates the picture with it.
+    const before = vi.mocked(api.translateParagraphs).mock.calls.length;
+    key("e");
+    await flush();
+    expect(vi.mocked(api.translateParagraphs).mock.calls.length).toBe(before + 1);
+    expect(vi.mocked(api.translateParagraphs).mock.calls.at(-1)![0]).toBe(byId<HTMLSelectElement>("engine").value);
+    key("e");
+    await flush();
+  });
+
+  it("opening a history entry closes the picture and shows the entry", async () => {
+    vi.mocked(api.listHistory).mockResolvedValueOnce([
+      { id: "p1", created_at: Date.now(), source_text: "From a picture", output: "来自图片", source: "en", target: "zh-Hans", engine: "google-free", starred: false, from_picture: true },
+    ]);
+    paste([png()]);
+    await flush();
+    key("h");
+    await flush();
+    expect(document.querySelector('.history-panel [aria-label="From a picture"]')).not.toBeNull();
+    document.querySelector<HTMLElement>('[role="option"]')!.click();
+    await flush();
+    expect(pictureOpen()).toBe(false);
+    expect(byId<HTMLTextAreaElement>("input").value).toBe("From a picture");
+    expect(byId("output").textContent).toContain("来自图片");
   });
 });

@@ -444,6 +444,48 @@ html[data-layout="side"] .foot .to-stacked { display: block; }
 .notices { padding: 0; list-style: none; color: var(--warn); }
 .notices:empty { display: none; }
 
+/* The picture view (picture-view.ts): in place of the stack and the footer while a picture is open. */
+.picture {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--output-bg);
+}
+.picture:focus { outline: none; }
+/* The picture fits the stage and is never enlarged past its own size. */
+.picture-stage { position: relative; flex: 1 1 auto; min-height: 0; }
+.picture-stage canvas {
+  position: absolute;
+  inset: 14px 18px;
+  margin: auto;
+  max-width: calc(100% - 36px);
+  max-height: calc(100% - 28px);
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--hair);
+}
+.picture-lines { flex: none; padding: 0 22px; font-size: calc(12 * var(--px)); }
+.picture-lines > * { margin: 0 0 6px; }
+.picture-status { color: var(--muted); }
+.picture-status:empty { display: none; }
+.picture-note { color: var(--warn); }
+.picture-error-line { display: flex; align-items: center; gap: 10px; }
+.picture-error-line:not(:has(> :not([hidden]))) { display: none; }
+.picture-error-line .error { margin: 0; }
+.picture-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 14px 10px 18px;
+  border-top: 1px solid var(--hair);
+  background: var(--foot-bg);
+}
+.picture-bar > button { flex: none; }
+#picture-original { touch-action: none; user-select: none; }
+#picture-original[aria-pressed="true"] { background: var(--seg-on); box-shadow: var(--seg-shadow); }
+
 /* Footer */
 .foot {
   flex: none;
@@ -681,6 +723,7 @@ html[data-layout="side"] .foot .to-stacked { display: block; }
   overflow-wrap: anywhere;
 }
 .history-list .src { color: var(--muted); }
+.history-list .from-picture { margin-right: 4px; vertical-align: -1px; }
 .history-panel .error { margin-top: 10px; font-size: calc(12 * var(--px)); }
 
 /* Help: the same overlay and sheet, with a key table per group. */

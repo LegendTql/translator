@@ -91,7 +91,7 @@ describe("settings panel", () => {
     const sheet = document.body.querySelector(".overlay > .settings-panel.sheet")!;
     expect(sheet).not.toBeNull();
     const titles = [...sheet.querySelectorAll("section > h3")].map((h) => h.textContent);
-    expect(titles).toEqual(["Appearance", "Pair rules", "Fallbacks", "Engines", "Network", "Clipboard", "Behavior"]);
+    expect(titles).toEqual(["Appearance", "Pair rules", "Fallbacks", "Engines", "Network", "Clipboard", "Pictures", "Behavior"]);
     for (const section of sheet.querySelectorAll("section")) expect(section.querySelector(":scope > .group"), section.textContent!).not.toBeNull();
     expect([...sheet.querySelectorAll(":scope > .actions button")].map((b) => b.textContent)).toEqual(["Cancel", "Save"]);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
@@ -430,6 +430,49 @@ describe("settings panel", () => {
 
     it("syncClipboardWatch with no sheet open does nothing", () => {
       expect(() => syncClipboardWatch(true)).not.toThrow();
+    });
+  });
+
+  describe("Pictures group", () => {
+    const save = () => [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Save")!.click();
+    const NOTE = "AI mode sends the picture to the AI engine. Windows mode keeps it on this PC; only the text it reads is sent for translation.";
+
+    it("the AI engine select is disabled in Windows mode, and save writes picture_reader and picture_ai_engine", async () => {
+      dto.openai_profiles = [{ id: "p1", name: "Vision", base_url: "http://x/v1", model: "m" }] as never;
+      try {
+        const closed = openSettings();
+        await tick();
+        const sec = section("Pictures");
+        const reader = fieldIn(sec, "Read text with").querySelector("select")!;
+        expect([...reader.options].map((o) => [o.value, o.textContent])).toEqual([["windows", "Windows (free, on this PC)"], ["ai", "AI"]]);
+        expect(reader.value).toBe("windows");
+        const engine = fieldIn(sec, "AI engine").querySelector("select")!;
+        expect([...engine.options].map((o) => [o.value, o.textContent])).toEqual([["", "None"], ["claude", "Claude"], ["openai:p1", "Vision"]]);
+        expect(engine.value).toBe("");
+        expect(engine.disabled).toBe(true);
+        expect(sec.querySelector(".help")?.textContent).toBe(NOTE);
+        reader.value = "ai";
+        reader.dispatchEvent(new Event("change"));
+        expect(engine.disabled).toBe(false);
+        engine.value = "openai:p1";
+        engine.dispatchEvent(new Event("change"));
+        save();
+        await closed;
+        expect(vi.mocked(api.saveSettings).mock.calls[0][0]).toMatchObject({ picture_reader: "ai", picture_ai_engine: "openai:p1" });
+      } finally {
+        dto.openai_profiles = [];
+      }
+    });
+
+    it("the AI engine list follows profiles added or removed in the sheet", async () => {
+      const closed = openSettings();
+      await tick();
+      const engine = fieldIn(section("Pictures"), "AI engine").querySelector("select")!;
+      expect(engine.options).toHaveLength(2);
+      [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Add profile")!.click();
+      expect([...engine.options].map((o) => o.textContent)).toEqual(["None", "Claude", "(unnamed profile)"]);
+      esc();
+      await closed;
     });
   });
 });

@@ -1,5 +1,8 @@
 import type { NewHistoryEntry } from "./api";
 
+/** Shown instead of a translation when no engine is usable. */
+export const NO_ENGINE = "Set up an engine in Settings (Ctrl+,) to start translating.";
+
 export type SourceChoice = { kind: "auto" } | { kind: "lang"; lang: string };
 export type Update = { kind: "chunk"; text: string } | { kind: "truncated" } | { kind: "notice"; text: string } | { kind: "done" } | { kind: "error"; message: string };
 export interface State {

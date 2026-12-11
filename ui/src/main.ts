@@ -11,12 +11,12 @@ import { attachJump, type Jump } from "./jump";
 import { copyPayloads, renderMarkdown } from "./render";
 import { isHelpOpen, openHelp } from "./help-view";
 import { isHistoryOpen, openHistory } from "./history-view";
+import { closePicture, holdOriginal, isPictureOpen, onSelectionChanged, openPicture, pictureTarget, savePictureToHistory } from "./picture-view";
 import { isSettingsOpen, openSettings, syncClipboardWatch } from "./settings-view";
-import { initial, statusText, update, type Effect, type Event, type State } from "./state";
+import { NO_ENGINE, initial, statusText, update, type Effect, type Event, type State } from "./state";
 import { applyLayout, revealWithTheme } from "./theme";
 import { showToast } from "./toast";
 
-const NO_ENGINE = "Set up an engine in Settings (Ctrl+,) to start translating.";
 const STREAM_RENDER_MS = 100;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -26,6 +26,9 @@ const el = {
   busy: $<HTMLSpanElement>("busy"),
   target: $<HTMLSelectElement>("target"),
   engine: $<HTMLSelectElement>("engine"),
+  openImage: $<HTMLButtonElement>("open-image"),
+  imageFile: $<HTMLInputElement>("image-file"),
+  picture: $<HTMLElement>("picture"),
   history: $<HTMLButtonElement>("history"),
   help: $<HTMLButtonElement>("help"),
   settings: $<HTMLButtonElement>("settings"),
@@ -52,6 +55,9 @@ let langs: api.Languages = { sources: [], targets: [] };
 let debounceMs = 700;
 let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 let jump: Jump | null = null;
+// What the picture view needs from the saved settings and the engine list.
+let pictureSettings: Pick<api.Settings, "picture_reader" | "picture_ai_engine"> = { picture_reader: "windows", picture_ai_engine: null };
+const engineNames = new Map<string, string>();
 
 function dispatch(e: Event): void {
   const [next, effects] = update(state, e);
@@ -132,7 +138,9 @@ function hintText(status: string): string {
 }
 
 function render(): void {
-  const status = statusText(state, { lang: langName, target: targetName });
+  // The badge describes the text view, so it rests while a picture is open; the target menu shows the picture's.
+  const picture = isPictureOpen();
+  const status = picture ? "" : statusText(state, { lang: langName, target: targetName });
   el.status.hidden = status === "";
   el.status.textContent = status === "" ? "" : badgeText();
   el.status.title = status;
@@ -140,8 +148,8 @@ function render(): void {
   el.hint.textContent = hintText(status);
   el.hint.hidden = el.hint.textContent === "";
   // Its own element, so it stays visible when the hint is hidden at narrow widths.
-  el.busy.hidden = !state.busy;
-  el.target.value = state.target ?? "";
+  el.busy.hidden = !state.busy || picture;
+  el.target.value = (picture ? pictureTarget() : state.target) ?? "";
   el.engine.value = state.engine;
   el.viewRendered.setAttribute("aria-pressed", String(state.view === "rendered"));
   el.viewMarkdown.setAttribute("aria-pressed", String(state.view === "markdown"));
@@ -326,6 +334,7 @@ function onClipboardText(text: string): void {
 
 /** Shows a history entry in the window as if it had just been translated; nothing is translated or saved. */
 export function restoreEntry(entry: api.HistoryEntry): void {
+  closePicture();
   el.input.value = entry.source_text;
   jump?.clear();
   dispatch({ type: "restore", entry });
@@ -373,26 +382,65 @@ function flashCopied(button: HTMLButtonElement): void {
   copiedTimers.set(button, setTimeout(() => (button.textContent = button.dataset.label ?? ""), 1000));
 }
 
+// A closed page gives focus back to the picture when one is open, else to the input.
+const refocus = () => (isPictureOpen() ? el.picture.focus() : el.input.focus());
+
 const settings = () => {
   if (pageOpen()) return Promise.resolve();
   return openSettings({ onSaved: refreshEngines })
     .catch((err) => console.error("settings failed:", err))
-    .finally(() => el.input.focus());
+    .finally(refocus);
 };
 
 const history = () => {
   if (pageOpen()) return Promise.resolve();
   return openHistory({ onOpen: restoreEntry })
     .catch((err) => console.error("history failed:", err))
-    .finally(() => el.input.focus());
+    .finally(refocus);
 };
 
 const help = () => {
   if (pageOpen()) return Promise.resolve();
   return openHelp({ clipboardShortcut: clipShortcut })
     .catch((err) => console.error("help failed:", err))
-    .finally(() => el.input.focus());
+    .finally(refocus);
 };
+
+// ---- Pictures: a mode over the text view (picture-view.ts), not a page; pages open over it ----
+
+function showPicture(blob: Blob, name: string | null): void {
+  void openPicture(blob, name, {
+    settings: pictureSettings,
+    engineName: (id) => engineNames.get(id) ?? id,
+    engine: state.engine,
+    target: state.target,
+    targetManual: state.targetManual,
+    saveHistory: (entry) => run({ type: "saveHistory", entry }),
+    changed: render,
+  });
+}
+
+function hidePicture(): void {
+  closePicture();
+  el.input.focus();
+}
+
+const openImageDialog = () => {
+  if (!pageOpen()) el.imageFile.click();
+};
+
+/** An image on the clipboard with no plain text (an HTML fragment alone doesn't count). */
+function pastedPicture(data: DataTransfer): File | null {
+  if (Array.from(data.types ?? []).includes("text/plain")) return null;
+  return Array.from(data.files ?? []).find((f) => f.type.startsWith("image/")) ?? null;
+}
+
+// The engine changed (Ctrl+E, the menu): it is also the open picture's engine.
+const engineToPicture = () => isPictureOpen() && onSelectionChanged(state.engine, null, false);
+
+// Keys typed into a control are the control's.
+const typing = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.matches("input, select, textarea") || t.isContentEditable);
 
 /** Only one page (Settings, History, Help) is open at a time; the main window's shortcuts rest while it is. */
 const pageOpen = (): boolean => isSettingsOpen() || isHistoryOpen() || isHelpOpen();
@@ -404,6 +452,19 @@ function onKey(e: KeyboardEvent): void {
     if (!pageOpen()) void help();
     return;
   }
+  // The picture's keys. An Esc a page already handled (defaultPrevented) closed only that page.
+  if (isPictureOpen() && !pageOpen() && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing && !typing(e.target)) {
+    if (e.key === "Escape" && !e.defaultPrevented) {
+      e.preventDefault();
+      hidePicture();
+      return;
+    }
+    if (e.key === " ") {
+      e.preventDefault();
+      holdOriginal(true);
+      return;
+    }
+  }
   if (!e.ctrlKey || e.isComposing || pageOpen()) return;
   const k = e.key.toLowerCase();
   const isC = k === "c" || e.code === "KeyC";
@@ -411,16 +472,26 @@ function onKey(e: KeyboardEvent): void {
     e.preventDefault();
     f();
   };
-  if (k === "enter") act(() => dispatch({ type: "translateNow", save: true }));
-  else if (e.shiftKey && !e.altKey && isC) act(() => void copy(el.copy, false));
-  else if (e.altKey && !e.shiftKey && isC) act(() => void copy(el.copyFormatted, true));
+  // Text-view shortcuts do nothing while a picture is open.
+  const textOnly = (f: () => void) => act(() => isPictureOpen() || f());
+  if (k === "enter") act(() => (isPictureOpen() ? savePictureToHistory() : dispatch({ type: "translateNow", save: true })));
+  else if (e.shiftKey && !e.altKey && isC) textOnly(() => void copy(el.copy, false));
+  else if (e.altKey && !e.shiftKey && isC) textOnly(() => void copy(el.copyFormatted, true));
   else if (e.shiftKey || e.altKey) return;
   else if (k === "h") act(() => void history());
-  else if (k === "l") act(() => dispatch({ type: "clearInput" }));
-  else if (k === "d") act(() => dispatch({ type: "cycleSource" }));
-  else if (k === "m") act(() => dispatch({ type: "toggleView" }));
-  else if (k === "e") act(() => dispatch({ type: "cycleEngine" }));
+  else if (k === "o") act(openImageDialog);
+  else if (k === "l") textOnly(() => dispatch({ type: "clearInput" }));
+  else if (k === "d") textOnly(() => dispatch({ type: "cycleSource" }));
+  else if (k === "m") textOnly(() => dispatch({ type: "toggleView" }));
+  else if (k === "e") act(() => (dispatch({ type: "cycleEngine" }), engineToPicture()));
   else if (k === ",") act(() => void settings());
+}
+
+// Releasing Space ends the hold, wherever the key went (a hold never sticks).
+function onKeyUp(e: KeyboardEvent): void {
+  if (e.key !== " " || !isPictureOpen()) return;
+  holdOriginal(false);
+  if (!pageOpen() && !typing(e.target)) e.preventDefault();
 }
 
 // ---- Frameless window: the header is the drag region (index.html); Tauri's drag script also
@@ -448,9 +519,9 @@ function wireWindow(): void {
   win.onFocusChanged(({ payload }) => payload && focusInput()).catch(fail("focus listener"));
 }
 
-// The cursor goes to the input whenever the window is activated; the selection is kept.
+// The cursor goes to the input whenever the window is activated (the picture, while one is open); the selection is kept.
 function focusInput(): void {
-  if (!pageOpen()) el.input.focus();
+  if (!pageOpen()) refocus();
 }
 
 function wire(): void {
@@ -476,8 +547,38 @@ function wire(): void {
     dispatch({ type: "input", text: el.input.value, replacedAll });
     replacedAll = false;
   });
-  el.target.addEventListener("change", () => dispatch({ type: "pickTarget", target: el.target.value }));
-  el.engine.addEventListener("change", () => dispatch({ type: "pickEngine", engine: el.engine.value }));
+  // With a picture open the target menu is the picture's; the engine is shared with the text view.
+  el.target.addEventListener("change", () =>
+    isPictureOpen() ? onSelectionChanged(state.engine, el.target.value, true) : dispatch({ type: "pickTarget", target: el.target.value }),
+  );
+  el.engine.addEventListener("change", () => {
+    dispatch({ type: "pickEngine", engine: el.engine.value });
+    engineToPicture();
+  });
+  el.openImage.addEventListener("click", openImageDialog);
+  el.imageFile.addEventListener("change", () => {
+    const file = el.imageFile.files?.[0];
+    // Cleared, so choosing the same file again still fires `change`.
+    el.imageFile.value = "";
+    if (file) showPicture(file, file.name);
+  });
+  window.addEventListener("paste", (e) => {
+    if (pageOpen() || !e.clipboardData) return;
+    const file = pastedPicture(e.clipboardData);
+    if (!file) return;
+    e.preventDefault();
+    showPicture(file, null);
+  });
+  // Tauri's own file drop is off (tauri.conf.json dragDropEnabled), so the page gets the dropped file.
+  window.addEventListener("dragover", (e) => {
+    if (Array.from(e.dataTransfer?.types ?? []).includes("Files")) e.preventDefault();
+  });
+  window.addEventListener("drop", (e) => {
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    e.preventDefault();
+    if (!pageOpen()) showPicture(file, file.name);
+  });
   el.history.addEventListener("click", () => void history());
   el.help.addEventListener("click", () => void help());
   el.settings.addEventListener("click", () => void settings());
@@ -500,6 +601,8 @@ function wire(): void {
   // Ctrl+C (or the context menu) on an output selection.
   el.output.addEventListener("copy", () => dispatch({ type: "manualCopy" }));
   window.addEventListener("keydown", onKey);
+  window.addEventListener("keyup", onKeyUp);
+  window.addEventListener("blur", () => holdOriginal(false));
   window.addEventListener("focus", focusInput);
 }
 
@@ -515,6 +618,8 @@ const option = (value: string, text: string, disabled = false) =>
   Object.assign(document.createElement("option"), { value, textContent: text, disabled });
 
 function fillEngines(engines: api.EngineInfo[]): void {
+  engineNames.clear();
+  for (const e of engines) engineNames.set(e.id, e.name);
   // replaceChildren resets the selection; render() (via the dispatch that follows) restores state.engine.
   el.engine.replaceChildren(...engines.map((e) => option(e.id, usable(e) ? e.name : `${e.name} (no key)`, !usable(e))));
 }
@@ -523,6 +628,7 @@ function fillEngines(engines: api.EngineInfo[]): void {
 async function refreshEngines(): Promise<void> {
   const [settingsDto, engines] = await Promise.all([api.getSettings(), api.listEngines()]);
   debounceMs = settingsDto.debounce_ms;
+  pictureSettings = settingsDto;
   dispatch({ type: "settingsChanged", autoCopy: settingsDto.auto_copy });
   // Saving emits no clipboard-watch event, so the marker follows the saved value here.
   setClipMarker(settingsDto.clipboard_watch, settingsDto.clipboard_shortcut);
@@ -545,6 +651,7 @@ async function start(): Promise<void> {
   const [settingsDto, languages, engines] = await Promise.all([saved, api.listLanguages(), api.listEngines()]);
   langs = languages;
   debounceMs = settingsDto.debounce_ms;
+  pictureSettings = settingsDto;
   setClipMarker(settingsDto.clipboard_watch, settingsDto.clipboard_shortcut);
   el.target.append(...langs.targets.map((t) => option(t.tag, t.name)));
   fillEngines(engines);

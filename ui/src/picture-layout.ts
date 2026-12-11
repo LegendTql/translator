@@ -2,7 +2,14 @@
 import type { PicParagraph, PicRect } from "./api";
 
 export const MIN_FONT_PX = 9;
-const LINE_HEIGHT = 1.25;
+/** Line height as a multiple of the font size, for fitting and for painting. */
+export const LINE_HEIGHT = 1.25;
+/** A file or pasted picture over this is refused. */
+export const MAX_PICTURE_BYTES = 20 * 1024 * 1024;
+/** The long edge of the picture sent to Windows OCR. */
+export const OCR_MAX_EDGE = 4096;
+/** The long edge of the picture sent to an AI engine (as JPEG, quality 0.9). */
+export const AI_MAX_EDGE = 1568;
 
 export function scaleToEdge(w: number, h: number, maxEdge: number): { w: number; h: number; scale: number } {
   const long = Math.max(w, h);

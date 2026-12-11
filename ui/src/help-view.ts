@@ -20,6 +20,15 @@ export const HELP_ROWS: { title: string; rows: [string, string][] }[] = [
     ],
   },
   {
+    title: "Pictures",
+    rows: [
+      ["Ctrl+O", "Open a picture"],
+      ["Ctrl+V", "Paste a picture (when the clipboard has no text)"],
+      ["Space (hold)", "Show the original picture"],
+      ["Esc", "Close the picture"],
+    ],
+  },
+  {
     title: "Pages",
     rows: [
       ["Ctrl+H", "History"],
