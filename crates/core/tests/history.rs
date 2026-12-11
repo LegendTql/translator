@@ -1,7 +1,7 @@
 use translator_core::history::{History, HistoryError, NewEntry, HISTORY_UNSTARRED_MAX};
 
 fn ne(text: &str, target: &str, out: &str) -> NewEntry {
-    NewEntry { source_text: text.into(), output: out.into(), source: "en".into(), target: target.into(), engine: "google-free".into() }
+    NewEntry { source_text: text.into(), output: out.into(), source: "en".into(), target: target.into(), engine: "google-free".into(), from_picture: false }
 }
 
 #[test]
@@ -145,4 +145,31 @@ fn invalid_history_that_cannot_be_set_aside_is_not_overwritten() {
     h.add(ne("A", "zh-Hans", "a"), 1000).unwrap();
     assert!(matches!(h.save(&path), Err(HistoryError::Io(_))));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "not json");
+}
+
+#[test]
+fn old_history_json_entries_are_not_from_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.json");
+    std::fs::write(
+        &path,
+        br#"{"version":1,"entries":[{"id":"1","created_at":1,"source_text":"a","output":"b","source":"en","target":"zh-Hans","engine":"google-free","starred":false}]}"#,
+    )
+    .unwrap();
+    let h = History::load(&path);
+    assert_eq!(h.entries().len(), 1);
+    assert!(!h.entries()[0].from_picture);
+}
+
+#[test]
+fn add_keeps_from_picture() {
+    let mut h = History::default();
+    let first = h.add(ne("A", "zh-Hans", "x"), 1000).unwrap();
+    assert!(!first.from_picture);
+    let mut again = ne("A", "zh-Hans", "x");
+    again.from_picture = true;
+    let second = h.add(again, 2000).unwrap();
+    assert!(second.from_picture);
+    assert_eq!(h.entries().len(), 1);
+    assert!(h.entries()[0].from_picture);
 }

@@ -636,6 +636,7 @@ mod tests {
             source: "en".into(),
             target: "zh-Hans".into(),
             engine: "google-free".into(),
+            from_picture: false,
         }
     }
 

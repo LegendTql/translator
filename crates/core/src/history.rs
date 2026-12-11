@@ -18,6 +18,9 @@ pub struct HistoryEntry {
     pub target: String,
     pub engine: String,
     pub starred: bool,
+    /// Translated from a picture; the text was read by OCR or an AI engine.
+    #[serde(default)]
+    pub from_picture: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -27,6 +30,8 @@ pub struct NewEntry {
     pub source: String,
     pub target: String,
     pub engine: String,
+    #[serde(default)]
+    pub from_picture: bool,
 }
 
 /// Messages never contain entry text.
@@ -117,6 +122,7 @@ impl History {
             target: e.target,
             engine: e.engine,
             starred,
+            from_picture: e.from_picture,
         };
         self.entries.insert(0, entry.clone());
         let mut unstarred = 0;

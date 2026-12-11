@@ -65,6 +65,12 @@ pub struct Settings {
     /// Global shortcut that toggles clipboard translation (default Ctrl+Alt+T); empty means none.
     #[serde(default = "default_clipboard_shortcut")]
     pub clipboard_shortcut: String,
+    /// How a picture's text is read: `"windows"` (built-in OCR) or `"ai"`.
+    #[serde(default = "default_picture_reader")]
+    pub picture_reader: String,
+    /// Engine that reads pictures when `picture_reader` is `"ai"`: `claude` or `openai:<profile id>`.
+    #[serde(default)]
+    pub picture_ai_engine: Option<String>,
 }
 
 impl std::fmt::Debug for Settings {
@@ -91,6 +97,8 @@ impl std::fmt::Debug for Settings {
             layout,
             clipboard_watch,
             clipboard_shortcut,
+            picture_reader,
+            picture_ai_engine,
         } = self;
         f.debug_struct("Settings")
             .field("version", version)
@@ -113,6 +121,8 @@ impl std::fmt::Debug for Settings {
             .field("layout", layout)
             .field("clipboard_watch", clipboard_watch)
             .field("clipboard_shortcut", clipboard_shortcut)
+            .field("picture_reader", picture_reader)
+            .field("picture_ai_engine", picture_ai_engine)
             .finish()
     }
 }
@@ -145,6 +155,10 @@ pub enum SettingsError {
     InvalidFontName,
     #[error("Shortcut must be at most 50 characters with no control characters")]
     InvalidShortcut,
+    #[error("Picture reader must be windows or ai")]
+    InvalidPictureReader,
+    #[error("The picture AI engine must be Claude or an OpenAI-compatible profile that exists")]
+    InvalidPictureEngine,
     #[error("Could not write settings: {0}")]
     Io(String),
 }
@@ -173,6 +187,10 @@ fn default_layout() -> String {
 
 fn default_clipboard_shortcut() -> String {
     "Ctrl+Alt+T".into()
+}
+
+fn default_picture_reader() -> String {
+    "windows".into()
 }
 
 fn default_font_size() -> u32 {
@@ -226,6 +244,8 @@ impl Default for Settings {
             layout: default_layout(),
             clipboard_watch: false,
             clipboard_shortcut: default_clipboard_shortcut(),
+            picture_reader: default_picture_reader(),
+            picture_ai_engine: None,
         }
     }
 }
@@ -272,6 +292,15 @@ impl Settings {
         }
         if self.clipboard_shortcut.chars().count() > SHORTCUT_MAX || self.clipboard_shortcut.chars().any(char::is_control) {
             return Err(SettingsError::InvalidShortcut);
+        }
+        if !["windows", "ai"].contains(&self.picture_reader.as_str()) {
+            return Err(SettingsError::InvalidPictureReader);
+        }
+        if let Some(e) = &self.picture_ai_engine {
+            let ok = e == "claude" || e.strip_prefix("openai:").is_some_and(|id| self.openai_profiles.iter().any(|p| p.id == id));
+            if !ok {
+                return Err(SettingsError::InvalidPictureEngine);
+            }
         }
         for p in &self.openai_profiles {
             if [&p.name, &p.base_url, &p.model].iter().any(|f| f.trim().is_empty()) {

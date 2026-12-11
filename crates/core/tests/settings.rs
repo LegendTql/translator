@@ -398,3 +398,40 @@ fn clipboard_shortcut_validation() {
     assert_eq!(e.to_string(), "Shortcut must be at most 50 characters with no control characters");
     assert_eq!(with("Ctrl+\nC"), Err(SettingsError::InvalidShortcut));
 }
+
+#[test]
+fn old_settings_json_gets_picture_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("settings.json");
+    let mut v = serde_json::to_value(Settings::default()).unwrap();
+    v.as_object_mut().unwrap().remove("picture_reader");
+    v.as_object_mut().unwrap().remove("picture_ai_engine");
+    std::fs::write(&p, v.to_string()).unwrap();
+    let loaded = load(&p);
+    assert_eq!(loaded.picture_reader, "windows");
+    assert_eq!(loaded.picture_ai_engine, None);
+    assert!(!dir.path().join("settings.json.bad").exists());
+}
+
+#[test]
+fn validate_rejects_unknown_picture_reader() {
+    for r in ["windows", "ai"] {
+        assert_eq!(Settings { picture_reader: r.into(), ..Default::default() }.validate(), Ok(()), "{r}");
+    }
+    for r in ["", "Windows", "ocr"] {
+        let e = Settings { picture_reader: r.into(), ..Default::default() }.validate().unwrap_err();
+        assert_eq!(e, SettingsError::InvalidPictureReader, "{r}");
+    }
+}
+
+#[test]
+fn validate_rejects_picture_ai_engine_that_is_not_ai() {
+    let profile = OpenAiProfile { id: "p1".into(), name: "n".into(), base_url: "http://x".into(), model: "m".into() };
+    let with = |e: &str| Settings { picture_ai_engine: Some(e.into()), openai_profiles: vec![profile.clone()], ..Default::default() }.validate();
+    for e in ["deepseek", "google-free", "openai:missing", ""] {
+        assert_eq!(with(e), Err(SettingsError::InvalidPictureEngine), "{e}");
+    }
+    for e in ["claude", "openai:p1"] {
+        assert_eq!(with(e), Ok(()), "{e}");
+    }
+}
