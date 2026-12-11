@@ -54,8 +54,9 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
-      - name: OCR diagnostic
-        run: cargo test -p translator ocr_diagnostic -- --ignored --nocapture
+      # What Windows reads in the synthetic pictures (tests/fixtures/ocr): checks, then a printout.
+      - name: Windows OCR on synthetic pictures
+        run: cargo test -p translator ocr::tests::ocr_ -- --ignored --nocapture --test-threads 1
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings

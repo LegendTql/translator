@@ -165,6 +165,63 @@ mod tests {
         std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     }
 
+    /// The paragraphs Windows reads in a fixture.
+    #[cfg(windows)]
+    fn paragraphs(name: &str) -> Vec<String> {
+        let read = read(&fixture(name)).unwrap();
+        assert!(!read.chinese_missing, "the Chinese (Simplified) OCR reader is not installed");
+        read.paragraphs.into_iter().map(|p| p.text).collect()
+    }
+
+    /// What Windows reads in the synthetic pictures, end to end. Needs the en-US and zh-CN OCR
+    /// languages, which CI installs: `cargo test -p translator ocr_ -- --ignored`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn ocr_reads_the_synthetic_pictures() {
+        let han = |p: &String| p.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c));
+        // Italic and upright serif English: the Chinese reader's stray ideographs stay out.
+        let captions = [
+            "a. Rx populated with empty buffers. Three packets arrive.",
+            "b. NIC stores the incoming packets in Rx at the head, updating the head and the CR accordingly.",
+            "c. CPU re-arms the Rx ring with fresh buffers and processes the packets, notifying the NIC about the updated Rx tail.",
+        ];
+        let figure = "Figure 1: PrivRing packet reception using a single private receive ring and associated completion ring. \
+            For simplicity, we depict only the Rx ring's head and tail positions.";
+        for scale in ["", "@2x"] {
+            assert_eq!(paragraphs(&format!("italic_captions{scale}.png")), captions, "{scale}");
+            assert_eq!(paragraphs(&format!("upright_caption{scale}.png")), [figure], "{scale}");
+            let small = paragraphs(&format!("italic_captions_small{scale}.png"));
+            assert_eq!(small.len(), 3, "{scale}: {small:?}");
+            assert!(!small.iter().any(han), "{scale}: {small:?}");
+            assert_eq!(
+                paragraphs(&format!("chinese{scale}.png")),
+                ["网卡把收到的数据包存入接收环的头部，并相应地更新头指针和完成环。处理器随后用新的缓冲区重新填充接收环。"],
+                "{scale}"
+            );
+            assert_eq!(
+                paragraphs(&format!("mixed{scale}.png")),
+                [
+                    "The receive ring holds the buffers the NIC fills with incoming packets.",
+                    "打开 README 文件查看接收环的说明。",
+                    "The CPU then hands fresh buffers back to the ring.",
+                ],
+                "{scale}"
+            );
+            assert_eq!(
+                paragraphs(&format!("labels{scale}.png")),
+                ["b. NIC stores the incoming packets in Rx at the head,", "NIC", "core", "CR", "tail", "head"],
+                "{scale}"
+            );
+        }
+        // Labels under a caption line stay out of the caption, one paragraph each.
+        for name in ["label_row.png", "label_row@2x.png", "label_row_sub.png", "label_row_sub@2x.png"] {
+            let ps = paragraphs(name);
+            assert_eq!(ps[0], "CR accordingly.", "{name}: {ps:?}");
+            assert!(ps[1..].iter().all(|p| p.starts_with('b') && p.len() == 2), "{name}: {ps:?}");
+        }
+    }
+
     /// Prints what each reader sees in each fixture, at 1x and 2x, then the merged lines and the
     /// paragraphs. Synthetic text only. `cargo test -p translator ocr_diagnostic -- --ignored --nocapture`
     #[cfg(windows)]
