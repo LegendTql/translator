@@ -39,6 +39,11 @@ fn is_cjk(c: char) -> bool {
         | '\u{20000}'..='\u{2FA1F}') // extensions B and later
 }
 
+/// Han ideographs only (no radicals, punctuation or full-width forms).
+fn is_han(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '\u{20000}'..='\u{2FA1F}')
+}
+
 /// Joins words (or lines) with a space, except between two CJK neighbours.
 pub fn join_words(words: &[&str]) -> String {
     let mut out = String::new();
@@ -56,14 +61,42 @@ pub fn join_words(words: &[&str]) -> String {
 struct Line {
     rect: Rect,
     text: String,
+    /// A single word cut from a widely spaced row (labels under a figure): its own paragraph.
+    alone: bool,
 }
 
-fn to_line(l: &OcrLine) -> Option<Line> {
-    let mut it = l.words.iter();
+fn to_line(words: &[OcrWord]) -> Option<Line> {
+    let mut it = words.iter();
     let first = it.next()?;
     let rect = it.fold(first.rect, |r, w| r.union(&w.rect));
-    let texts: Vec<&str> = l.words.iter().map(|w| w.text.as_str()).collect();
-    Some(Line { rect, text: join_words(&texts) })
+    let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+    Some(Line { rect, text: join_words(&texts), alone: false })
+}
+
+/// A gap between words wider than this many line heights splits a line: prose has gaps of
+/// 0.2–0.6, a row of labels several.
+const SPLIT_GAP: f64 = 1.5;
+
+/// The line, cut where two neighbouring words are more than `SPLIT_GAP` line heights apart.
+fn split_line(l: &OcrLine) -> Vec<Line> {
+    let Some(whole) = to_line(&l.words) else { return Vec::new() };
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    for i in 1..l.words.len() {
+        let prev = &l.words[i - 1].rect;
+        if l.words[i].rect.x - prev.right() > SPLIT_GAP * whole.rect.h {
+            pieces.extend(to_line(&l.words[start..i]));
+            start = i;
+        }
+    }
+    if start == 0 {
+        return vec![whole];
+    }
+    pieces.extend(to_line(&l.words[start..]));
+    for p in &mut pieces {
+        p.alone = !p.text.contains(' ');
+    }
+    pieces
 }
 
 fn belongs(prev: &Rect, next: &Rect) -> bool {
@@ -84,22 +117,22 @@ fn belongs(prev: &Rect, next: &Rect) -> bool {
 
 /// Groups OCR lines (any order) into paragraphs in reading order.
 pub fn group_paragraphs(lines: &[OcrLine]) -> Vec<Paragraph> {
-    let mut lines: Vec<Line> = lines.iter().filter_map(to_line).collect();
+    let mut lines: Vec<Line> = lines.iter().flat_map(split_line).collect();
     lines.sort_by(|a, b| a.rect.y.total_cmp(&b.rect.y).then(a.rect.x.total_cmp(&b.rect.x)));
 
     // Each paragraph: union rect, the last line's rect, and its line texts.
-    struct Open { rect: Rect, last: Rect, texts: Vec<String> }
+    struct Open { rect: Rect, last: Rect, texts: Vec<String>, alone: bool }
     let mut paras: Vec<Open> = Vec::new();
     for l in lines {
         // Several paragraphs can be open at once (columns); the nearest one below wins.
-        let target = paras.iter_mut().rev().find(|p| belongs(&p.last, &l.rect));
+        let target = paras.iter_mut().rev().filter(|p| !p.alone && !l.alone).find(|p| belongs(&p.last, &l.rect));
         match target {
             Some(p) => {
                 p.rect = p.rect.union(&l.rect);
                 p.last = l.rect;
                 p.texts.push(l.text);
             }
-            None => paras.push(Open { rect: l.rect, last: l.rect, texts: vec![l.text] }),
+            None => paras.push(Open { rect: l.rect, last: l.rect, texts: vec![l.text], alone: l.alone }),
         }
     }
 
@@ -141,7 +174,18 @@ fn overlaps(a: &Rect, b: &Rect) -> bool {
     inter > 0.0 && inter >= 0.5 * (a.w * a.h).min(b.w * b.h)
 }
 
-/// The English pass, with each Chinese-pass line that has Chinese characters in place of the
+/// Chinese text, not Latin text the Chinese reader sprinkled with stray ideographs (it reads
+/// italic English as "Rx 0 亡 the head"): at least two Han characters, making up at least
+/// `MIN_HAN_SHARE` of the characters other than spaces.
+fn mostly_chinese(line: &OcrLine) -> bool {
+    let chars = line.words.iter().flat_map(|w| w.text.chars()).filter(|c| !c.is_whitespace());
+    let (han, all) = chars.fold((0usize, 0usize), |(h, a), c| (h + usize::from(is_han(c)), a + 1));
+    han >= 2 && han as f64 >= MIN_HAN_SHARE * all as f64
+}
+
+const MIN_HAN_SHARE: f64 = 0.3;
+
+/// The English pass, with each mostly Chinese line of the Chinese pass in place of the
 /// English-pass lines it overlaps (or added when it overlaps none). With one pass, that pass.
 pub fn merge_passes(english: Option<Vec<OcrLine>>, chinese: Option<Vec<OcrLine>>) -> Vec<OcrLine> {
     let (english, chinese) = match (english, chinese) {
@@ -150,21 +194,42 @@ pub fn merge_passes(english: Option<Vec<OcrLine>>, chinese: Option<Vec<OcrLine>>
         (None, Some(c)) => return c,
         (None, None) => return Vec::new(),
     };
-    let rect = |l: &OcrLine| to_line(l).map(|l| l.rect);
+    let rect = |l: &OcrLine| to_line(&l.words).map(|l| l.rect);
     let mut kept: Vec<(Option<Rect>, OcrLine)> = english.into_iter().map(|l| (rect(&l), l)).collect();
     let mut added = Vec::new();
     for line in chinese {
-        let has_cjk = line.words.iter().any(|w| w.text.chars().any(is_cjk));
-        let Some(r) = rect(&line).filter(|_| has_cjk) else { continue };
+        let Some(r) = rect(&line).filter(|_| mostly_chinese(&line)) else { continue };
         kept.retain(|(e, _)| !e.is_some_and(|e| overlaps(&e, &r)));
         added.push(line);
     }
     kept.into_iter().map(|(_, l)| l).chain(added).collect()
 }
 
-/// False for text with no letters and for text already in the target language.
+/// A label in a figure or diagram rather than a word: "b0", "NIC", "Rx", "IPv6", "pkts".
+/// Latin letters only: "设置" is a word.
+fn label_like(token: &str, alone: bool) -> bool {
+    let letters: Vec<char> = token.chars().filter(|c| c.is_alphabetic()).collect();
+    if !letters.iter().all(char::is_ascii_alphabetic) {
+        return false;
+    }
+    let has_digit = token.chars().any(|c| c.is_ascii_digit());
+    let no_vowels = letters.iter().all(|c| !"aeiouyAEIOUY".contains(*c));
+    let all_caps = letters.iter().all(|c| c.is_uppercase());
+    // A short word on its own ("Rx", "bo") is a label too; among other words ("I am") it isn't.
+    (alone && letters.len() <= 3)
+        || (all_caps && letters.len() <= 5)
+        || (has_digit && !letters.is_empty())
+        || no_vowels
+}
+
+/// False for text with no letters, for labels (`label_like`), and for text already in the
+/// target language.
 pub fn needs_translation(detector: &Detector, text: &str, target: TargetLang) -> bool {
     if !text.chars().any(char::is_alphabetic) {
+        return false;
+    }
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    if tokens.iter().all(|t| label_like(t, tokens.len() == 1)) {
         return false;
     }
     detector.detect(text).top != Some(target.base())

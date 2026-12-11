@@ -125,3 +125,94 @@ fn needs_translation_rules() {
     assert!(!needs_translation(&d, "你好，世界", zh));
     assert!(needs_translation(&d, "This is a simple English sentence about the weather today.", zh));
 }
+
+/// One word per space-separated token, `char_w` per character and a gap of `gap` between words.
+fn spaced(text: &str, x: f64, y: f64, h: f64, char_w: f64, gap: f64) -> OcrLine {
+    let mut words = Vec::new();
+    let mut x = x;
+    for t in text.split(' ') {
+        let w = char_w * t.chars().count() as f64;
+        words.push(OcrWord { text: t.into(), rect: Rect { x, y, w, h } });
+        x += w + gap;
+    }
+    OcrLine { words }
+}
+
+/// Prose: words 0.3 line heights apart.
+fn prose(text: &str, x: f64, y: f64) -> OcrLine {
+    spaced(text, x, y, 20.0, 9.0, 6.0)
+}
+
+#[test]
+fn merge_keeps_english_where_the_chinese_reader_sprinkles_cjk_into_latin_text() {
+    // What Windows' Chinese reader made of italic serif captions (src-tauri/tests/fixtures/ocr).
+    let en = vec![
+        prose("a. Rx populated with empty buffers. Three packets arrive.", 0.0, 0.0),
+        prose("b. NIC stores the incoming packets in Rx at the head, updating the head and the", 0.0, 30.0),
+        prose("c. CPU re-arms the Rx ring with fresh buffers and processes the packets, notifying", 0.0, 60.0),
+        prose("the NIC about the updated Rx tail.", 0.0, 90.0),
+        prose("Figure 1: PrivRing packet reception using a single private receive ring and", 0.0, 120.0),
+        prose("head", 0.0, 150.0),
+    ];
+    let zh = vec![
+        prose("Rx populated with empty b 可巧，丑 e packets a 了 v 巳", 0.0, 0.0),
+        prose("b NIC stores the incoming packets Rx （丌 the head ， updatmg the head and the", 0.0, 30.0),
+        prose("匚 CPU 一 arn 巧 the Rx 四 with fresh bumers and processes the pac 处 0 notifying", 0.0, 60.0),
+        prose("e NIC about the updated 法", 0.0, 90.0),
+        prose("Figure 1 ： PrivRmg packet recepüon usmg a single private recewe ring and", 0.0, 120.0),
+        prose("龙 head", 0.0, 150.0),
+    ];
+    assert_eq!(merge_passes(Some(en.clone()), Some(zh)), en);
+}
+
+#[test]
+fn merge_a_mixed_chinese_line_still_replaces() {
+    let en = vec![prose("The receive ring holds the buffers.", 0.0, 0.0), prose("README", 0.0, 30.0)];
+    let zh = vec![prose("打开 README 文件查看接收环的说明。", 0.0, 30.0)];
+    assert_eq!(merge_passes(Some(en.clone()), Some(zh.clone())), [en[0].clone(), zh[0].clone()]);
+}
+
+#[test]
+fn merge_drops_stray_cjk_lines_that_overlap_nothing() {
+    let en = vec![prose("Hello world", 0.0, 0.0)];
+    let zh = vec![prose("0 亡", 0.0, 200.0), prose("门", 0.0, 300.0), prose("Rxpopulated withemptybumers. 楠 e packets arrive.", 0.0, 400.0)];
+    assert_eq!(merge_passes(Some(en.clone()), Some(zh.clone())), en);
+    // With no English pass, the Chinese pass is all there is.
+    assert_eq!(merge_passes(None, Some(zh.clone())), zh);
+}
+
+#[test]
+fn a_spaced_label_row_is_split_into_labels() {
+    // "b0 … b7" 75 px apart under a caption line, words 20 px wide and 20 px high.
+    let caption = prose("b. NIC stores the incoming packets in Rx at the head,", 20.0, 10.0);
+    let row = spaced("bo bl b2 b3 b4 b5 b6 b7", 60.0, 36.0, 20.0, 10.0, 55.0);
+    let ps = group_paragraphs(&[caption, row]);
+    let texts: Vec<&str> = ps.iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(texts, ["b. NIC stores the incoming packets in Rx at the head,", "bo", "bl", "b2", "b3", "b4", "b5", "b6", "b7"]);
+    assert_eq!(ps[1].rect, Rect { x: 60.0, y: 36.0, w: 20.0, h: 20.0 });
+}
+
+#[test]
+fn prose_word_gaps_do_not_split() {
+    // Gaps of 0.3 and 0.6 line heights, and a wide 1.2 one after a full stop.
+    let mut l = prose("one two three", 0.0, 0.0);
+    l.words[2].rect.x += 18.0;
+    let l2 = spaced("four five six", 0.0, 24.0, 20.0, 9.0, 12.0);
+    let ps = group_paragraphs(&[l, l2]);
+    assert_eq!(ps.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["one two three four five six"]);
+}
+
+#[test]
+fn labels_are_left_alone() {
+    let d = Detector::new(&[SourceLang::parse("en").unwrap(), SourceLang::parse("zh").unwrap()]);
+    let zh = TargetLang::parse("zh-Hans").unwrap();
+    for label in ["bo", "bl", "b0", "b10", "W1", "NIC", "NI C", "CR", "Rx", "CPU", "HTTP", "IPv6", "x86_64", "(a)", "Tx/Rx", "pkts", "b0 b1 b2"] {
+        assert!(!needs_translation(&d, label, zh), "{label}");
+    }
+    for word in ["core", "head", "tail", "Figure", "Three packets arrive.", "I am here", "receive"] {
+        assert!(needs_translation(&d, word, zh), "{word}");
+    }
+    let en = TargetLang::parse("en-US").unwrap();
+    assert!(needs_translation(&d, "设置", en));
+    assert!(needs_translation(&d, "图", en));
+}
