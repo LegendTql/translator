@@ -15,6 +15,12 @@ describe("tauri window config", () => {
     expect(win).toMatchObject({ label: "main", decorations: false, transparent: true, shadow: false });
   });
 
+  it("pictures need no blob: URLs: images come only from the app and data: URLs", () => {
+    const csp: string = conf.app.security.csp;
+    expect(csp.split(";").map((d) => d.trim())).toContain("img-src 'self' data:");
+    expect(csp).not.toContain("blob:");
+  });
+
   it("keeps the size, minimum size, title and new-window denial", () => {
     expect(conf.app.windows[0]).toMatchObject({
       title: "Translator",
