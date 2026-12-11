@@ -20,7 +20,7 @@ use translator_core::{
 
 use crate::clipboard::{self, Hotkeys};
 
-const CLAUDE_BASE_URL: &str = "https://api.anthropic.com";
+pub(crate) const CLAUDE_BASE_URL: &str = "https://api.anthropic.com";
 const GOOGLE_BASE_URL: &str = "https://translation.googleapis.com";
 const GOOGLE_FREE_BASE_URL: &str = "https://translate.googleapis.com";
 const DEEPSEEK_BASE_URL: &str = "https://api.deepseek.com/v1";
@@ -30,9 +30,9 @@ const DEEPL_BASE_URL: &str = "https://api.deepl.com";
 pub struct AppState {
     pub(crate) settings_path: PathBuf,
     pub(crate) settings: Mutex<Settings>,
-    detector: RwLock<Detector>,
+    pub(crate) detector: RwLock<Detector>,
     jobs: Jobs,
-    secrets: Arc<dyn SecretStore>,
+    pub(crate) secrets: Arc<dyn SecretStore>,
     /// Builds the HTTP client for a route; tests replace it to see which clients a job gets.
     connect: fn(&Route) -> Result<reqwest::Client, String>,
     /// "Translate copied text" is on; the clipboard watcher reads it on every copy.
@@ -68,7 +68,7 @@ impl AppState {
 
     /// A new client for an engine at `base_url`, built per job: the system proxy is read when a
     /// client is built, and proxy tools switch it while the app runs. Local servers go direct.
-    fn client_for(&self, settings: &Settings, base_url: &str) -> Result<reqwest::Client, String> {
+    pub(crate) fn client_for(&self, settings: &Settings, base_url: &str) -> Result<reqwest::Client, String> {
         let route = Route::for_engine(base_url, settings.proxy());
         (self.connect)(&route).or_else(|e| match route {
             // A proxy that passed validation but does not build (e.g. a hand-edited file) must not
@@ -150,7 +150,7 @@ fn engine_entries(s: &Settings) -> Vec<(String, String, bool)> {
 }
 
 /// `client_for` gives the HTTP client for the engine's base URL.
-fn build_engine(
+pub(crate) fn build_engine(
     s: &Settings,
     secrets: &dyn SecretStore,
     engine: &str,

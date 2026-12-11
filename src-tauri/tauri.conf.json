@@ -21,11 +21,12 @@
         "decorations": false,
         "transparent": true,
         "shadow": false,
+        "dragDropEnabled": false,
         "onNewWindow": { "action": "deny" }
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; form-action 'none'"
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; form-action 'none'"
     }
   },
   "bundle": {

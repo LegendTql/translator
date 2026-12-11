@@ -4,6 +4,8 @@
 mod clipboard;
 mod commands;
 mod keyring_store;
+mod ocr;
+mod picture;
 
 use std::sync::Arc;
 
@@ -22,6 +24,8 @@ fn main() {
         )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        // The Save dialog for translated pictures, opened from Rust (`picture::picture_save`).
+        .plugin(tauri_plugin_dialog::init())
         // The only global shortcut is the clipboard toggle, registered in `clipboard::init`.
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -56,6 +60,10 @@ fn main() {
             commands::history_save,
             commands::history_star,
             commands::history_delete,
+            picture::picture_read,
+            picture::picture_translate,
+            picture::picture_ai,
+            picture::picture_save,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Translator");
