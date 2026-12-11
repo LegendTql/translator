@@ -124,7 +124,7 @@ pub fn parse_reply(reply: &str, t: &PictureTargets) -> Result<AiPicture, EngineE
         .map(|s| s.code().to_string());
     let reported = v.get("target").and_then(Value::as_str).and_then(TargetLang::parse);
     let target = reported
-        .filter(|r| t.fixed.map_or(true, |f| f == *r))
+        .filter(|r| t.fixed.is_none_or(|f| f == *r))
         .or(t.fixed)
         .or_else(|| {
             let src = source.as_deref()?;
