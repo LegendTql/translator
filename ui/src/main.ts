@@ -436,8 +436,12 @@ function pastedPicture(data: DataTransfer): File | null {
   return Array.from(data.files ?? []).find((f) => f.type.startsWith("image/")) ?? null;
 }
 
-// The engine changed (Ctrl+E, the menu): it is also the open picture's engine.
-const engineToPicture = () => isPictureOpen() && onSelectionChanged(state.engine, null, false);
+// The engine changed (Ctrl+E, the menu, a Settings save): it is also the open picture's engine. True when a picture is open.
+const engineToPicture = (): boolean => {
+  if (!isPictureOpen()) return false;
+  onSelectionChanged(state.engine, null, false);
+  return true;
+};
 
 // Keys typed into a control are the control's.
 const typing = (t: EventTarget | null) =>
@@ -549,12 +553,15 @@ function wire(): void {
     replacedAll = false;
   });
   // With a picture open the target menu is the picture's; the engine is shared with the text view.
-  el.target.addEventListener("change", () =>
-    isPictureOpen() ? onSelectionChanged(state.engine, el.target.value, true) : dispatch({ type: "pickTarget", target: el.target.value }),
-  );
+  // A pick hands focus back to the picture, so Space and Esc are its keys again, not the menu's.
+  el.target.addEventListener("change", () => {
+    if (!isPictureOpen()) return dispatch({ type: "pickTarget", target: el.target.value });
+    onSelectionChanged(state.engine, el.target.value, true);
+    refocus();
+  });
   el.engine.addEventListener("change", () => {
     dispatch({ type: "pickEngine", engine: el.engine.value });
-    engineToPicture();
+    if (engineToPicture()) refocus();
   });
   el.openImage.addEventListener("click", openImageDialog);
   el.imageFile.addEventListener("change", () => {
@@ -636,6 +643,8 @@ async function refreshEngines(): Promise<void> {
   fillEngines(engines);
   const ok = engines.filter(usable).map((e) => e.id);
   dispatch({ type: "enginesChanged", engines: ok, engine: ok.includes(state.engine) ? state.engine : (ok[0] ?? "") });
+  // The open picture follows when its engine was dropped.
+  engineToPicture();
 }
 
 async function start(): Promise<void> {

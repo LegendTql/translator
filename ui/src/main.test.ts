@@ -165,6 +165,7 @@ beforeAll(async () => {
     return {
       font: "10px sans-serif",
       drawImage() {}, fillRect() {}, clearRect() {}, fillText() {}, save() {}, restore() {}, translate() {}, rotate() {},
+      beginPath() {}, rect() {}, clip() {},
       measureText: (t: string) => ({ width: t.length * 5 }),
       getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255) }),
     };
@@ -1285,6 +1286,63 @@ describe("picture", () => {
       vi.mocked(api.getSettings).mockResolvedValue(settingsDto as unknown as api.SettingsDto);
       if (pictureOpen()) esc();
       await saveSettingsWith({});
+    }
+  });
+
+  it("after picking from a header menu with the mouse, Space and Esc are the picture's again", async () => {
+    vi.mocked(api.readPicture).mockResolvedValue(two);
+    paste([png()]);
+    await flush();
+    for (const [id, value] of [["target", "en-US"], ["engine", "claude"]] as const) {
+      const menu = byId<HTMLSelectElement>(id);
+      menu.focus();
+      menu.value = value;
+      menu.dispatchEvent(new Event("change"));
+      expect(document.activeElement).toBe(byId("picture"));
+    }
+    await flush();
+    space("keydown", document.activeElement!);
+    expect(byId("picture-original").getAttribute("aria-pressed")).toBe("true");
+    space("keyup", document.activeElement!);
+    esc(document.activeElement!);
+    await flush();
+    expect(pictureOpen()).toBe(false);
+    // Back to the first engine for the tests that follow.
+    const engine = byId<HTMLSelectElement>("engine");
+    engine.value = "google-free";
+    engine.dispatchEvent(new Event("change"));
+    await flush();
+  });
+
+  it("a Settings save that drops the picture's engine translates the picture with the new one", async () => {
+    const saveSettings = async () => {
+      key(",");
+      await flush();
+      [...document.querySelectorAll<HTMLButtonElement>(".settings-panel button")].find((b) => b.textContent === "Save")!.click();
+      await flush();
+    };
+    const engines = [
+      { id: "google-free", name: "Google Translate (free)", hasKey: false, needsKey: false },
+      { id: "claude", name: "Claude", hasKey: true, needsKey: true },
+    ];
+    vi.mocked(api.readPicture).mockResolvedValue(two);
+    paste([png()]);
+    await flush();
+    const engine = byId<HTMLSelectElement>("engine");
+    engine.value = "claude";
+    engine.dispatchEvent(new Event("change"));
+    await flush();
+    expect(vi.mocked(api.translateParagraphs).mock.calls.at(-1)![0]).toBe("claude");
+    try {
+      // Claude's key was removed in Settings.
+      vi.mocked(api.listEngines).mockResolvedValue([engines[0], { ...engines[1], hasKey: false }]);
+      await saveSettings();
+      expect(engine.value).toBe("google-free");
+      expect(vi.mocked(api.translateParagraphs).mock.calls.at(-1)![0]).toBe("google-free");
+    } finally {
+      vi.mocked(api.listEngines).mockResolvedValue(engines);
+      if (pictureOpen()) esc();
+      await saveSettings();
     }
   });
 
