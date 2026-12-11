@@ -61,8 +61,10 @@ pub fn join_words(words: &[&str]) -> String {
 struct Line {
     rect: Rect,
     text: String,
-    /// A single word cut from a widely spaced row (labels under a figure): its own paragraph.
+    /// A label (see `mark_labels`): its own paragraph.
     alone: bool,
+    /// One OCR word. Chinese lines come as one word per character, so not "no spaces".
+    single: bool,
 }
 
 fn to_line(words: &[OcrWord]) -> Option<Line> {
@@ -70,12 +72,12 @@ fn to_line(words: &[OcrWord]) -> Option<Line> {
     let first = it.next()?;
     let rect = it.fold(first.rect, |r, w| r.union(&w.rect));
     let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
-    Some(Line { rect, text: join_words(&texts), alone: false })
+    Some(Line { rect, text: join_words(&texts), alone: false, single: words.len() == 1 })
 }
 
-/// A gap between words wider than this many line heights splits a line: prose has gaps of
-/// 0.2–0.6, a row of labels several.
-const SPLIT_GAP: f64 = 1.5;
+/// A gap between words wider than this many line heights splits a line. Windows OCR gives
+/// prose gaps of 0.1–0.5 (0.7 after "。") and a row of figure labels 1.56 and more.
+const SPLIT_GAP: f64 = 1.2;
 
 /// The line, cut where two neighbouring words are more than `SPLIT_GAP` line heights apart.
 fn split_line(l: &OcrLine) -> Vec<Line> {
@@ -94,9 +96,31 @@ fn split_line(l: &OcrLine) -> Vec<Line> {
     }
     pieces.extend(to_line(&l.words[start..]));
     for p in &mut pieces {
-        p.alone = !p.text.contains(' ');
+        p.alone = p.single;
     }
     pieces
+}
+
+/// Same row: the boxes share at least half of the lower one's height, side by side.
+fn side_by_side(a: &Rect, b: &Rect) -> bool {
+    let shared = a.bottom().min(b.bottom()) - a.y.max(b.y);
+    shared >= 0.5 * a.h.min(b.h) && (a.right() <= b.x || b.right() <= a.x)
+}
+
+/// Marks single words that are labels in a figure, which Windows often reads as one line per
+/// label: a word that shares its row with another single word ("b0 b1 … b7"), and a word
+/// that looks like a label ("b0", "bl", "NIC"; `label_like`). A short last word of a
+/// sentence ("box.") is not marked.
+fn mark_labels(lines: &mut [Line]) {
+    let rows: Vec<bool> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| l.single && lines.iter().enumerate().any(|(j, o)| i != j && o.single && side_by_side(&l.rect, &o.rect)))
+        .collect();
+    for (l, in_row) in lines.iter_mut().zip(rows) {
+        let labelish = l.single && l.text.chars().any(char::is_alphabetic) && label_like(&l.text, false);
+        l.alone |= in_row || labelish;
+    }
 }
 
 fn belongs(prev: &Rect, next: &Rect) -> bool {
@@ -118,6 +142,7 @@ fn belongs(prev: &Rect, next: &Rect) -> bool {
 /// Groups OCR lines (any order) into paragraphs in reading order.
 pub fn group_paragraphs(lines: &[OcrLine]) -> Vec<Paragraph> {
     let mut lines: Vec<Line> = lines.iter().flat_map(split_line).collect();
+    mark_labels(&mut lines);
     lines.sort_by(|a, b| a.rect.y.total_cmp(&b.rect.y).then(a.rect.x.total_cmp(&b.rect.x)));
 
     // Each paragraph: union rect, the last line's rect, and its line texts.

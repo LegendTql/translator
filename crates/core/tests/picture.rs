@@ -38,10 +38,10 @@ fn columns_not_merged() {
 #[test]
 fn two_columns_keep_their_own_lines() {
     let ps = group_paragraphs(&[
-        line("l1", 10.0, 10.0, 100.0, 18.0), line("r1", 510.0, 10.0, 100.0, 18.0),
-        line("l2", 10.0, 32.0, 100.0, 18.0), line("r2", 510.0, 32.0, 100.0, 18.0),
+        prose("left one", 10.0, 10.0), prose("right one", 510.0, 10.0),
+        prose("left two", 10.0, 32.0), prose("right two", 510.0, 32.0),
     ]);
-    assert_eq!(ps.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["l1 l2", "r1 r2"]);
+    assert_eq!(ps.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["left one left two", "right one right two"]);
 }
 
 #[test]
@@ -215,4 +215,44 @@ fn labels_are_left_alone() {
     let en = TargetLang::parse("en-US").unwrap();
     assert!(needs_translation(&d, "设置", en));
     assert!(needs_translation(&d, "图", en));
+}
+
+#[test]
+fn a_label_row_read_as_one_line_per_label_is_not_merged_into_the_caption() {
+    // Windows read "b0 … b6" under a caption line as one line per label (label_row@2x).
+    let mut lines = vec![line("CR accordingly.", 41.0, 49.0, 254.0, 38.0)];
+    for i in 0..7 {
+        lines.push(line(&format!("b{i}"), 81.0 + 160.0 * i as f64, 103.0, 39.0, 30.0));
+    }
+    let ps = group_paragraphs(&lines);
+    assert_eq!(ps.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["CR accordingly.", "b0", "b1", "b2", "b3", "b4", "b5", "b6"]);
+}
+
+#[test]
+fn a_lone_label_under_a_caption_is_not_merged_into_it() {
+    // Windows read only "bl" of the row (label_row.png).
+    let ps = group_paragraphs(&[line("CR accordingly.", 21.0, 25.0, 126.0, 18.0), line("bl", 121.0, 52.0, 17.0, 14.0)]);
+    assert_eq!(ps.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["CR accordingly.", "bl"]);
+}
+
+#[test]
+fn a_short_last_word_still_ends_its_paragraph() {
+    let ps = group_paragraphs(&[prose("the cat jumped over the", 10.0, 10.0), prose("box.", 10.0, 34.0)]);
+    assert_eq!(ps.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["the cat jumped over the box."]);
+}
+
+#[test]
+fn a_tightly_spaced_label_row_is_split() {
+    // label_row_sub.png: "bo bl b2" as one line, 1.56 line heights between words.
+    let row = spaced("bo bl b2", 40.0, 52.0, 18.0, 8.5, 28.0);
+    let ps = group_paragraphs(&[line("CR accordingly.", 21.0, 25.0, 126.0, 18.0), row]);
+    assert_eq!(ps.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["CR accordingly.", "bo", "bl", "b2"]);
+}
+
+#[test]
+fn chinese_columns_side_by_side_keep_their_lines() {
+    // The Chinese reader gives one word per character.
+    let zh = |text: &str, x: f64, y: f64| spaced(&text.chars().map(String::from).collect::<Vec<_>>().join(" "), x, y, 20.0, 20.0, 1.0);
+    let ps = group_paragraphs(&[zh("左栏第一行", 10.0, 10.0), zh("右栏第一行", 400.0, 10.0), zh("左栏第二行", 10.0, 34.0), zh("右栏第二行", 400.0, 34.0)]);
+    assert_eq!(ps.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["左栏第一行左栏第二行", "右栏第一行右栏第二行"]);
 }
