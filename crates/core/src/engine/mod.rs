@@ -4,6 +4,7 @@ pub mod anthropic;
 pub mod deepl;
 pub mod google;
 pub mod google_free;
+pub mod list;
 pub mod mt;
 pub mod openai;
 pub mod prompt;
@@ -119,6 +120,15 @@ pub trait Translator: Send + Sync {
     /// True for LLM engines, which need code blocks swapped for placeholders.
     fn needs_code_protection(&self) -> bool;
     async fn translate(&self, req: TranslateRequest) -> Result<ChunkStream, EngineError>;
+    /// Translates independent paragraphs, returning one translation per item, in order.
+    async fn translate_list(
+        &self,
+        items: Vec<String>,
+        source: SourceChoice,
+        target: TargetLang,
+    ) -> Result<Vec<String>, EngineError> {
+        list::via_markers(self, items, source, target).await
+    }
 }
 
 #[async_trait]
