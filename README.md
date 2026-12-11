@@ -5,6 +5,18 @@ Tauri v2: the Rust library `crates/core` (`translator-core`) holds all the logic
 `src-tauri` wires it to the window and the OS credential store, and `ui/` is the
 web front end (Vite + TypeScript).
 
+## Install
+
+Download `Translator_<version>_x64-setup.exe` from the
+[latest release](https://github.com/LegendTql/translator/releases/latest) and run it
+(Windows 10/11, 64-bit). The installer is not code-signed, so Windows SmartScreen may
+warn on first run: choose **More info → Run anyway**.
+
+The default engine, Google Translate (free), needs no key. For Claude, DeepSeek,
+OpenAI-compatible or DeepL, add your own API key in Settings; keys stay in Windows
+Credential Manager on your PC (see [Engines](#engines) and
+[Where settings and keys live](#where-settings-and-keys-live)).
+
 ## Layout
 
 | Path | What |
@@ -251,3 +263,7 @@ Languages are defined in one place, `crates/core/src/lang.rs`:
 5. Update the tests in `lang.rs` and run `cargo test -p translator-core`.
 
 The UI gets the lists from the `list_languages` command, so it needs no change.
+
+## License
+
+[MIT](LICENSE)
