@@ -59,6 +59,21 @@ mod windows_ocr {
         pub chinese_missing: bool,
     }
 
+    /// Each pass's text angle (English, Chinese), for the diagnostic.
+    #[cfg(test)]
+    pub fn pass_angles(png: &[u8]) -> Result<(Option<f64>, Option<f64>), String> {
+        let bitmap = decode(png).map_err(failed)?;
+        let langs: Vec<Language> = OcrEngine::AvailableRecognizerLanguages().map_err(failed)?.into_iter().collect();
+        let tags: Vec<String> = langs.iter().map(|l| l.LanguageTag().map(|t| t.to_string()).unwrap_or_default()).collect();
+        let (en, zh) = pick_languages(&tags);
+        let angle = |i: Option<usize>| -> Result<Option<f64>, String> {
+            let Some(i) = i else { return Ok(None) };
+            let result = recognize(&langs[i], &bitmap).map_err(failed)?;
+            Ok(result.TextAngle().ok().and_then(|a| a.Value().ok()))
+        };
+        Ok((angle(en)?, angle(zh)?))
+    }
+
     /// The tags of the installed readers.
     #[cfg(test)]
     pub fn reader_tags() -> Result<Vec<String>, String> {
@@ -275,13 +290,14 @@ mod tests {
         }
 
         println!("readers: {:?}", windows_ocr::reader_tags().unwrap());
-        let names = ["italic_captions", "italic_captions_small", "upright_caption", "chinese", "mixed", "labels", "label_row", "label_row_sub", "mixed_lines", "short_chinese"];
+        let names = ["italic_captions", "italic_captions_small", "upright_caption", "chinese", "mixed", "labels", "label_row", "label_row_sub", "mixed_lines", "short_chinese", "mixed_tilt3", "mixed_tilt8"];
         for name in names {
             for scale in ["", "@2x"] {
                 let file = format!("{name}{scale}.png");
                 println!("=== {file}");
                 let p = windows_ocr::read_passes(&fixture(&file)).unwrap();
                 println!("  angle {} chinese_missing {}", p.angle, p.chinese_missing);
+                println!("  angles (en, zh) {:?}", windows_ocr::pass_angles(&fixture(&file)).unwrap());
                 show("en", p.english.as_deref().unwrap_or_default());
                 show("zh", p.chinese.as_deref().unwrap_or_default());
                 let merged = merge_passes(p.english, p.chinese);

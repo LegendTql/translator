@@ -97,7 +97,11 @@ def mixed():
     y = paragraph(d, MARGIN, "The receive ring holds the buffers the NIC fills with incoming packets.", serif(20))
     y = paragraph(d, y + 10, "打开 README 文件查看接收环的说明。", cjk(20), leading=1.5)
     y = paragraph(d, y + 10, "The CPU then hands fresh buffers back to the ring.", serif(20))
-    save("mixed", img.crop((0, 0, WIDTH, y + MARGIN)))
+    img = img.crop((0, 0, WIDTH, y + MARGIN))
+    save("mixed", img)
+    # The same picture photographed slightly askew.
+    for degrees in (3, 8):
+        save(f"mixed_tilt{degrees}", img.rotate(degrees, resample=Image.BICUBIC, expand=True, fillcolor="white"))
 
 
 def labels():

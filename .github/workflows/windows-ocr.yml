@@ -12,6 +12,9 @@ on:
       - src-tauri/src/picture.rs
       - src-tauri/tests/fixtures/ocr/**
       - .github/workflows/windows-ocr.yml
+      - Cargo.lock
+      - src-tauri/Cargo.toml
+      - crates/core/Cargo.toml
   pull_request:
     paths:
       - crates/core/src/picture.rs
@@ -20,6 +23,9 @@ on:
       - src-tauri/src/picture.rs
       - src-tauri/tests/fixtures/ocr/**
       - .github/workflows/windows-ocr.yml
+      - Cargo.lock
+      - src-tauri/Cargo.toml
+      - crates/core/Cargo.toml
   workflow_dispatch:
 
 permissions:
