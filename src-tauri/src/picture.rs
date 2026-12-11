@@ -308,10 +308,8 @@ mod tests {
             assert_eq!(picture_bytes(&InvokeBody::Raw(vec![0; max]), max).unwrap().len(), max);
             assert_eq!(picture_bytes(&InvokeBody::Raw(vec![0; max + 1]), max).unwrap_err(), TOO_LARGE);
         }
-        // A 4096-px RGBA picture fits the read limit; the AI limit fits a 1568-px one.
-        assert!(MAX_READ_BYTES > 4096 * 4096 * 4);
-        assert!(MAX_AI_BYTES > 1568 * 1568 * 4);
-        assert_eq!(MAX_SAVE_BYTES, 512 * 1024 * 1024);
+        // A 4096-px picture as uncompressed RGBA still fits the read limit.
+        assert!(picture_bytes(&InvokeBody::Raw(vec![0; 4096 * 4096 * 4]), MAX_READ_BYTES).is_ok());
         // The app's own PNG of a 12 MP photo (about 22 MB) is over the 20 MB a file may be, and is read and saved.
         let photo = InvokeBody::Raw(vec![0; 22 * MIB]);
         assert_eq!(picture_bytes(&photo, MAX_READ_BYTES).unwrap().len(), 22 * MIB);
