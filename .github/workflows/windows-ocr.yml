@@ -1,0 +1,72 @@
+# What Windows OCR reads in the synthetic pictures (src-tauri/tests/fixtures/ocr). Installing the
+# Chinese OCR language takes 10-17 minutes, so this runs only when the reading code or fixtures change.
+name: windows-ocr
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - crates/core/src/picture.rs
+      - crates/core/tests/picture.rs
+      - src-tauri/src/ocr.rs
+      - src-tauri/src/picture.rs
+      - src-tauri/tests/fixtures/ocr/**
+      - .github/workflows/windows-ocr.yml
+  pull_request:
+    paths:
+      - crates/core/src/picture.rs
+      - crates/core/tests/picture.rs
+      - src-tauri/src/ocr.rs
+      - src-tauri/src/picture.rs
+      - src-tauri/tests/fixtures/ocr/**
+      - .github/workflows/windows-ocr.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ocr:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install UI dependencies
+        working-directory: ui
+        run: npm ci
+
+      # `tauri::generate_context!` embeds ui/dist, so it must exist before cargo builds the app.
+      - name: Build UI
+        working-directory: ui
+        run: npm run build
+
+      # Picture translate reads with the English and Chinese (Simplified) readers of Windows OCR.
+      - name: Install the Windows OCR languages
+        shell: pwsh
+        run: |
+          foreach ($lang in 'en-US', 'zh-CN') {
+            $name = "Language.OCR~~~$lang~0.0.1.0"
+            $before = (Get-WindowsCapability -Online -Name $name).State
+            if ($before -ne 'Installed') { Add-WindowsCapability -Online -Name $name | Out-Host }
+            $after = (Get-WindowsCapability -Online -Name $name).State
+            "$name : $before -> $after"
+            if ($after -ne 'Installed') { throw "$name is $after" }
+          }
+
+      # Checks, then a printout of what each reader saw.
+      - name: Windows OCR on synthetic pictures
+        run: cargo test -p translator ocr::tests::ocr_ -- --ignored --nocapture --test-threads 1

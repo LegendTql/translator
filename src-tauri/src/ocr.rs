@@ -250,11 +250,18 @@ mod tests {
                     join_words(&texts),
                     gaps.join(" ")
                 );
+                // Each word's box: text[x,y,w,h].
+                let boxes: Vec<String> = l
+                    .words
+                    .iter()
+                    .map(|w| format!("{}[{:.0},{:.0},{:.0},{:.0}]", w.text, w.rect.x, w.rect.y, w.rect.w, w.rect.h))
+                    .collect();
+                println!("      words {}", boxes.join(" "));
             }
         }
 
         println!("readers: {:?}", windows_ocr::reader_tags().unwrap());
-        let names = ["italic_captions", "italic_captions_small", "upright_caption", "chinese", "mixed", "labels", "label_row", "label_row_sub"];
+        let names = ["italic_captions", "italic_captions_small", "upright_caption", "chinese", "mixed", "labels", "label_row", "label_row_sub", "mixed_lines", "short_chinese"];
         for name in names {
             for scale in ["", "@2x"] {
                 let file = format!("{name}{scale}.png");

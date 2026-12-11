@@ -147,6 +147,37 @@ def label_row(name, spacing, subscript):
     save(name, img.crop((0, 0, WIDTH, y + size + MARGIN)))
 
 
+MIXED_LINES = [
+    "请阅读 README.md",
+    "安装 Python 3.12",
+    "在 src-tauri/src/ocr.rs 中修改 merge_passes 函数",
+    "使用 Windows OCR 识别 English text",
+]
+
+
+def mixed_lines():
+    """Chinese lines with Latin words in them, all in the Chinese font."""
+    img, d = canvas(260)
+    y = MARGIN
+    for line in MIXED_LINES:
+        d.text((MARGIN, y), line, font=cjk(20), fill="black")
+        y += 40
+    save("mixed_lines", img.crop((0, 0, WIDTH, y + MARGIN - 10)))
+
+
+def short_chinese():
+    """One-character Chinese labels: Yes/No buttons, figure and table marks, a count."""
+    img, d = canvas(220)
+    d.text((MARGIN, MARGIN), "Delete the selected file?", font=sans(20), fill="black")
+    for x, text in ((60, "是"), (200, "否")):
+        d.rectangle((x - 20, 70, x + 40, 106), outline="black", width=2)
+        d.text((x, 76), text, font=cjk(20), fill="black")
+    d.text((60, 150), "图", font=cjk(20), fill="black")
+    d.text((300, 150), "表", font=cjk(20), fill="black")
+    d.text((520, 150), "5个", font=cjk(20), fill="black")
+    save("short_chinese", img.crop((0, 0, WIDTH, 200)))
+
+
 if __name__ == "__main__":
     italic_captions(20, "italic_captions")
     italic_captions(14, "italic_captions_small")
@@ -156,3 +187,5 @@ if __name__ == "__main__":
     labels()
     label_row("label_row", 80, subscript=False)
     label_row("label_row_sub", 45, subscript=True)
+    mixed_lines()
+    short_chinese()
