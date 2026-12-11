@@ -410,7 +410,8 @@ const help = () => {
 
 function showPicture(blob: Blob, name: string | null): void {
   void openPicture(blob, name, {
-    settings: pictureSettings,
+    // Read live: Settings can be saved while the picture is open.
+    settings: () => pictureSettings,
     engineName: (id) => engineNames.get(id) ?? id,
     engine: state.engine,
     target: state.target,

@@ -66,8 +66,8 @@ const ai = (target: string, translation = "你好"): AiPicture => ({
 let saved: api.NewHistoryEntry[] = [];
 let changes = 0;
 const ctx = (over: Partial<PictureContext> = {}): PictureContext => ({
-  settings: { picture_reader: "windows", picture_ai_engine: null },
-  engineName: (id) => ({ claude: "Claude", "google-free": "Google Translate (free)" })[id] ?? id,
+  settings: () => ({ picture_reader: "windows", picture_ai_engine: null }),
+  engineName: (id) => ({ claude: "Claude", "google-free": "Google Translate (free)", "openai:p1": "Vision" })[id] ?? id,
   engine: "google-free",
   target: null,
   targetManual: false,
@@ -75,7 +75,7 @@ const ctx = (over: Partial<PictureContext> = {}): PictureContext => ({
   changed: () => void changes++,
   ...over,
 });
-const aiCtx = () => ctx({ settings: { picture_reader: "ai", picture_ai_engine: "claude" } });
+const aiCtx = () => ctx({ settings: () => ({ picture_reader: "ai", picture_ai_engine: "claude" }) });
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const statusText = () => byId("picture-status").textContent;
@@ -359,6 +359,41 @@ describe("picture view", () => {
     expect(saved).toEqual([
       { source_text: "First\n\nSecond", output: "第一\n\nSecond", source: "en", target: "zh-Hans", engine: "google-free", from_picture: true },
     ]);
+  });
+
+  it("settings saved while the picture is open: the new AI engine is named, saved, and the old one's results aren't reused", async () => {
+    // As main.ts gives it: a getter over the settings that a Settings save replaces.
+    let current: { picture_reader: string; picture_ai_engine: string | null } = { picture_reader: "ai", picture_ai_engine: null };
+    const NO_AI = "Choose an AI engine for pictures in Settings › Pictures.";
+    vi.mocked(api.aiPicture).mockImplementation(async (_jpeg, target) => {
+      if (current.picture_ai_engine === null) throw NO_AI;
+      return ai(target === "auto" ? "zh-Hans" : target, `${current.picture_ai_engine}:${target}`);
+    });
+    await openPicture(png(), "a.png", ctx({ settings: () => current }));
+    expect(byId("picture-error").textContent).toBe(NO_AI);
+    // Settings › Pictures › AI engine › Claude, saved over the picture; then a target change sends it again.
+    current = { picture_reader: "ai", picture_ai_engine: "claude" };
+    onSelectionChanged("google-free", "en-US", true);
+    await flush();
+    expect(api.aiPicture).toHaveBeenCalledTimes(2);
+    expect(statusText()).toBe("Read and translated by Claude · Settings › Pictures");
+    savePictureToHistory();
+    expect(saved.at(-1)).toMatchObject({ engine: "claude", target: "en-US", from_picture: true });
+    // Another AI engine: Claude's results for this picture are not reused, even for a target it already read.
+    current = { picture_reader: "ai", picture_ai_engine: "openai:p1" };
+    onSelectionChanged("google-free", "zh-Hans", true);
+    await flush();
+    onSelectionChanged("google-free", "en-US", true);
+    await flush();
+    expect(api.aiPicture).toHaveBeenCalledTimes(4);
+    expect(painted().join(" ")).toContain("openai:p1:en-US");
+    expect(statusText()).toBe("Read and translated by Vision · Settings › Pictures");
+    savePictureToHistory();
+    expect(saved.at(-1)).toMatchObject({ engine: "openai:p1", target: "en-US", from_picture: true });
+    // The same engine again: its own results are reused.
+    onSelectionChanged("google-free", "zh-Hans", true);
+    await flush();
+    expect(api.aiPicture).toHaveBeenCalledTimes(4);
   });
 
   it("in ai mode the history entry names the AI engine", async () => {

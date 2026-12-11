@@ -18,7 +18,8 @@ const FONT = '"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif';
 const PATCH_PAD = 2;
 
 export interface PictureContext {
-  settings: Pick<Settings, "picture_reader" | "picture_ai_engine">;
+  /** The saved settings as they are now: they can change (Settings opens over the picture) while it is open. */
+  settings(): Pick<Settings, "picture_reader" | "picture_ai_engine">;
   engineName(id: string): string;
   /** The engine, target and manual flag of the text view when the picture opens. */
   engine: string;
@@ -29,6 +30,9 @@ export interface PictureContext {
   /** The view opened or closed, or the picture's target changed. */
   changed?(): void;
 }
+
+/** An AI reply, with the AI engine (id and display name) that read it. */
+interface AiRead { result: api.AiPicture; engine: string; name: string }
 
 /** A translated paragraph laid out in picture pixels. */
 interface Painted { rect: PicRect; px: number; lines: string[]; bg: [number, number, number] }
@@ -54,7 +58,11 @@ interface Picture {
   painted: Painted[];
   original: boolean;
   /** AI results for this picture, by requested target ("auto" or a tag) and by the target they came back with. */
-  aiCache: Map<string, api.AiPicture>;
+  aiCache: Map<string, AiRead>;
+  /** The reader and AI engine the cache was filled with; a change empties it. */
+  aiCacheFor: string;
+  /** The AI result on screen: its engine is the one named in the status line and saved to History. */
+  aiShown: AiRead | null;
   /** The AI read failed and "Read with Windows instead" ran. */
   fellBack: boolean;
 }
@@ -91,10 +99,10 @@ export async function openPicture(blob: Blob, name: string | null, ctx: PictureC
   const my = ++seq;
   pic?.bitmap?.close();
   const p: Picture = {
-    name, ctx, mode: ctx.settings.picture_reader === "ai" ? "ai" : "windows", bitmap: null, w: 0, h: 0,
+    name, ctx, mode: ctx.settings().picture_reader === "ai" ? "ai" : "windows", bitmap: null, w: 0, h: 0,
     engine: ctx.engine, target: ctx.targetManual ? ctx.target : null, targetManual: ctx.targetManual && ctx.target !== null,
     source: "auto", phase: "loading", paragraphs: [], angle: 0, translations: null, painted: [], original: false,
-    aiCache: new Map(), fellBack: false,
+    aiCache: new Map(), aiCacheFor: "", aiShown: null, fellBack: false,
   };
   pic = p;
   wire();
@@ -160,7 +168,7 @@ export function savePictureToHistory(): void {
   const p = pic;
   if (!p || p.phase !== "done" || !p.translations || p.paragraphs.length === 0 || p.target === null) return;
   const { source, output } = readingText(p.paragraphs, p.translations);
-  const engine = p.mode === "ai" ? (p.ctx.settings.picture_ai_engine ?? "") : p.engine;
+  const engine = p.mode === "ai" ? (p.aiShown?.engine ?? "") : p.engine;
   p.ctx.saveHistory({ source_text: source, output, source: p.source, target: p.target, engine, from_picture: true });
 }
 
@@ -222,25 +230,36 @@ async function translateParagraphs(my: number): Promise<void> {
 async function readWithAi(my: number): Promise<void> {
   const p = pic!;
   const key = p.targetManual && p.target ? p.target : "auto";
-  let result = p.aiCache.get(key);
-  if (!result) {
+  // The backend reads the AI engine from the saved settings on every request, so the cache follows them.
+  const settings = p.ctx.settings();
+  const engine = settings.picture_ai_engine ?? "";
+  const cacheFor = `${settings.picture_reader}|${engine}`;
+  if (cacheFor !== p.aiCacheFor) {
+    p.aiCache.clear();
+    p.aiCacheFor = cacheFor;
+  }
+  let read = p.aiCache.get(key);
+  if (!read) {
     p.phase = "reading";
     p.translations = null;
     setError("");
     setStatus("Reading…");
     try {
       const scaled = scaleToEdge(p.w, p.h, AI_MAX_EDGE);
-      result = await api.aiPicture(await encode(p, scaled, "image/jpeg", 0.9), key);
+      const result = await api.aiPicture(await encode(p, scaled, "image/jpeg", 0.9), key);
+      read = { result, engine, name: p.ctx.engineName(engine) };
     } catch (err) {
       return fail(my, String(err), true);
     }
-    // Kept even when a newer request superseded it: it is still this picture's result for that target.
-    if (pic === p) {
-      p.aiCache.set(key, result);
-      p.aiCache.set(result.target, result);
+    // Kept even when a newer request superseded it: it is still this picture's result for that target and engine.
+    if (pic === p && p.aiCacheFor === cacheFor) {
+      p.aiCache.set(key, read);
+      p.aiCache.set(read.result.target, read);
     }
     if (my !== seq) return;
   }
+  p.aiShown = read;
+  const result = read.result;
   p.paragraphs = result.paragraphs.map((q) => ({ text: q.text, rect: fromAiBox(q.rect, p.w, p.h) }));
   p.angle = 0;
   p.source = result.source ?? "auto";
@@ -258,6 +277,7 @@ function fallBack(): void {
   p.mode = "windows";
   p.fellBack = true;
   p.aiCache.clear();
+  p.aiShown = null;
   void readWithWindows(++seq);
 }
 
@@ -266,9 +286,10 @@ function finish(p: Picture, translations: (string | null)[]): void {
   p.translations = translations.map((t) => (t !== null && t.trim() !== "" ? t : null));
   p.phase = "done";
   p.painted = layout(p);
-  const name = p.ctx.engineName(p.ctx.settings.picture_ai_engine ?? "");
   setStatus(
-    p.paragraphs.length === 0 ? "No text found in this picture" : p.mode === "ai" ? `Read and translated by ${name} · Settings › Pictures` : "",
+    p.paragraphs.length === 0
+      ? "No text found in this picture"
+      : p.mode === "ai" ? `Read and translated by ${p.aiShown?.name ?? ""} · Settings › Pictures` : "",
   );
   setError("");
   paintScreen();

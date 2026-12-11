@@ -1252,6 +1252,42 @@ describe("picture", () => {
     await flush();
   });
 
+  it("a Settings save over the picture reaches it: the AI engine chosen there reads it next", async () => {
+    const NO_AI = "Choose an AI engine for pictures in Settings › Pictures.";
+    const saveSettingsWith = async (over: Record<string, unknown>) => {
+      key(",");
+      await flush();
+      vi.mocked(api.getSettings).mockResolvedValue({ ...settingsDto, ...over } as unknown as api.SettingsDto);
+      [...document.querySelectorAll<HTMLButtonElement>(".settings-panel button")].find((b) => b.textContent === "Save")!.click();
+      await flush();
+    };
+    vi.mocked(api.aiPicture).mockReset().mockRejectedValue(NO_AI);
+    try {
+      await saveSettingsWith({ picture_reader: "ai", picture_ai_engine: null });
+      paste([png()]);
+      await flush();
+      expect(byId("picture-error").textContent).toBe(NO_AI);
+      await saveSettingsWith({ picture_reader: "ai", picture_ai_engine: "claude" });
+      expect(document.querySelector(".overlay")).toBeNull();
+      vi.mocked(api.aiPicture).mockResolvedValue({
+        source: "en", target: "en-US", paragraphs: [{ rect: [0, 0, 500, 100], text: "Hello", translation: "Hi" }],
+      });
+      const target = byId<HTMLSelectElement>("target");
+      target.value = "en-US";
+      target.dispatchEvent(new Event("change"));
+      await flush();
+      expect(byId("picture-status").textContent).toBe("Read and translated by Claude · Settings › Pictures");
+      vi.mocked(api.saveHistory).mockClear();
+      key("Enter");
+      await flush();
+      expect(api.saveHistory).toHaveBeenCalledWith(expect.objectContaining({ engine: "claude", from_picture: true }));
+    } finally {
+      vi.mocked(api.getSettings).mockResolvedValue(settingsDto as unknown as api.SettingsDto);
+      if (pictureOpen()) esc();
+      await saveSettingsWith({});
+    }
+  });
+
   it("opening a history entry closes the picture and shows the entry", async () => {
     vi.mocked(api.listHistory).mockResolvedValueOnce([
       { id: "p1", created_at: Date.now(), source_text: "From a picture", output: "来自图片", source: "en", target: "zh-Hans", engine: "google-free", starred: false, from_picture: true },
