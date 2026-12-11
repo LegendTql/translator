@@ -72,6 +72,28 @@ describe("fitText", () => {
     expect(r.px).toBeLessThanOrEqual(16);
     expect(r.px).toBeGreaterThanOrEqual(15);
   });
+  it("searches the sizes rather than trying each one", () => {
+    const sizes = new Set<number>();
+    const counting = (t: string, px: number) => (sizes.add(px), measure(t, px));
+    const words = Array.from({ length: 400 }, (_, i) => `word${i}`).join(" ");
+    const r = fitText(words, { x: 0, y: 0, w: 400, h: 2000 }, counting, MIN_FONT_PX, words);
+    expect(r.lines.length * r.px * 1.25).toBeLessThanOrEqual(2000);
+    // Two searches over 9..1600 px: about 2 × 11 sizes, where trying each would be hundreds.
+    expect(sizes.size).toBeLessThanOrEqual(30);
+  });
+  it("finds the largest size that fits", () => {
+    for (let n = 1; n <= 60; n += 7) {
+      for (const [w, h] of [[80, 40], [300, 90], [120, 400], [500, 25]]) {
+        const text = Array.from({ length: n }, (_, i) => (i % 3 ? `w${i}` : "你好")).join(" ");
+        const rect = { x: 0, y: 0, w, h };
+        const r = fitText(text, rect, measure);
+        if (r.rect.h > h || r.px >= Math.floor(0.8 * h)) continue;
+        expect(r.lines.length * r.px * 1.25).toBeLessThanOrEqual(h);
+        // One size up does not fit: forced to it, the rect has to grow.
+        expect(fitText(text, rect, measure, r.px + 1).rect.h).toBeGreaterThan(h);
+      }
+    }
+  });
   it("wraps CJK at any character", () => {
     const r = fitText("你好世界你好世界", { x: 0, y: 0, w: 40, h: 60 }, measure);
     expect(r.lines.length).toBeGreaterThan(1);

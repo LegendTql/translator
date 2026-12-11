@@ -61,11 +61,18 @@ function wrap(text: string, width: number, px: number, measure: (t: string, px: 
 function fitFrom(
   text: string, rect: PicRect, measure: (text: string, px: number) => number, minPx: number, startPx: number,
 ): { px: number; lines: string[] } | null {
-  for (let px = Math.floor(startPx); px >= minPx; px--) {
+  // A smaller size never needs more height, so the sizes that fit are the ones up to some largest one.
+  let best: { px: number; lines: string[] } | null = null;
+  let lo = Math.ceil(minPx), hi = Math.floor(startPx);
+  while (lo <= hi) {
+    const px = Math.floor((lo + hi) / 2);
     const lines = wrap(text, rect.w, px, measure);
-    if (lines.length * px * LINE_HEIGHT <= rect.h) return { px, lines };
+    if (lines.length * px * LINE_HEIGHT <= rect.h) {
+      best = { px, lines };
+      lo = px + 1;
+    } else hi = px - 1;
   }
-  return null;
+  return best;
 }
 
 /**
