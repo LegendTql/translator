@@ -37,6 +37,8 @@ pub struct AppState {
     connect: fn(&Route) -> Result<reqwest::Client, String>,
     /// "Translate copied text" is on; the clipboard watcher reads it on every copy.
     pub(crate) watch: Arc<AtomicBool>,
+    /// Copies Remote Desktop brings over are translated too (`Settings::clipboard_remote`).
+    pub(crate) remote_copies: Arc<AtomicBool>,
     /// Why the clipboard shortcut is not registered, shown in Settings; `None` when it is (or is empty).
     pub(crate) shortcut_error: Mutex<Option<String>>,
     pub(crate) history_path: PathBuf,
@@ -52,6 +54,7 @@ impl AppState {
         let history = History::load(&history_path);
         let detector = Detector::new(&settings.recognized_languages());
         let watch = Arc::new(AtomicBool::new(settings.clipboard_watch));
+        let remote_copies = Arc::new(AtomicBool::new(settings.clipboard_remote));
         Self {
             settings_path,
             settings: Mutex::new(settings),
@@ -60,6 +63,7 @@ impl AppState {
             secrets,
             connect: Route::client,
             watch,
+            remote_copies,
             shortcut_error: Mutex::new(None),
             history_path,
             history: Mutex::new(history),
@@ -293,6 +297,7 @@ fn apply_settings(state: &AppState, settings: Settings) -> Result<(), String> {
     translator_core::save_settings(&state.settings_path, &settings).map_err(|e| e.to_string())?;
     *state.detector.write().unwrap() = Detector::new(&settings.recognized_languages());
     state.watch.store(settings.clipboard_watch, Ordering::SeqCst);
+    state.remote_copies.store(settings.clipboard_remote, Ordering::SeqCst);
     *state.settings.lock().unwrap() = settings;
     Ok(())
 }
@@ -706,10 +711,22 @@ mod tests {
     #[test]
     fn saving_settings_switches_the_watcher() {
         let (dir, state) = temp_state("watch");
-        apply_settings(&state, Settings { clipboard_watch: true, ..Default::default() }).unwrap();
+        apply_settings(&state, Settings { clipboard_watch: true, clipboard_remote: true, ..Default::default() }).unwrap();
         assert!(state.watch.load(Ordering::SeqCst));
+        assert!(state.remote_copies.load(Ordering::SeqCst));
         apply_settings(&state, Settings::default()).unwrap();
         assert!(!state.watch.load(Ordering::SeqCst));
+        assert!(!state.remote_copies.load(Ordering::SeqCst));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn remote_copies_follow_the_saved_setting_at_startup() {
+        let (dir, state) = temp_state("remote-startup");
+        assert!(!state.remote_copies.load(Ordering::SeqCst));
+        apply_settings(&state, Settings { clipboard_remote: true, ..Default::default() }).unwrap();
+        let again = AppState::new(dir.clone(), Arc::new(MemorySecrets::default()));
+        assert!(again.remote_copies.load(Ordering::SeqCst));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

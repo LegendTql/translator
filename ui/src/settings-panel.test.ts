@@ -22,6 +22,7 @@ const dto = {
   layout: "stacked",
   clipboard_watch: false,
   clipboard_shortcut: "Ctrl+Alt+T",
+  clipboard_remote: false,
   picture_reader: "windows",
   picture_ai_engine: null,
   shortcut_error: null as string | null,
@@ -48,7 +49,7 @@ vi.mock("./api", () => ({
 }));
 
 import * as api from "./api";
-import { openSettings, syncClipboardWatch } from "./settings-view";
+import { REMOTE_HELP, openSettings, syncClipboardWatch } from "./settings-view";
 import { accentPalette } from "./theme";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -430,6 +431,30 @@ describe("settings panel", () => {
 
     it("syncClipboardWatch with no sheet open does nothing", () => {
       expect(() => syncClipboardWatch(true)).not.toThrow();
+    });
+
+    it("renders the remote connections checkbox, off, with its help line last, and saves it", async () => {
+      const closed = openSettings();
+      await tick();
+      const sec = section("Clipboard");
+      const box = fieldIn(sec, "Include remote connections").querySelector("input")!;
+      expect(box.type).toBe("checkbox");
+      expect(box.checked).toBe(false);
+      expect([...sec.querySelectorAll(".help")].at(-1)!.textContent).toBe(REMOTE_HELP);
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
+      save();
+      await closed;
+      expect(vi.mocked(api.saveSettings).mock.calls[0][0]).toMatchObject({ clipboard_remote: true, clipboard_watch: false });
+    });
+
+    it("shows a saved remote connections setting as checked", async () => {
+      vi.mocked(api.getSettings).mockResolvedValueOnce({ ...dto, layout: "stacked" as const, clipboard_remote: true });
+      const closed = openSettings();
+      await tick();
+      expect(fieldIn(section("Clipboard"), "Include remote connections").querySelector("input")!.checked).toBe(true);
+      esc();
+      await closed;
     });
   });
 

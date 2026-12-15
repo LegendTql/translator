@@ -37,6 +37,8 @@ export interface Settings {
   clipboard_watch: boolean;
   /** Global shortcut that toggles `clipboard_watch`; empty for none. */
   clipboard_shortcut: string;
+  /** Also translate text Remote Desktop brings over from another computer. */
+  clipboard_remote: boolean;
   /** Who reads the text in a picture: Windows OCR or the AI engine. */
   picture_reader: string;
   /** `null`, `"claude"` or `"openai:<profile id>"`. */

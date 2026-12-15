@@ -131,23 +131,24 @@ pub fn init(app: &AppHandle) {
         eprintln!("clipboard shortcut not registered: {e}");
         *state.shortcut_error.lock().unwrap() = Some(e);
     }
-    spawn_watcher(app.clone(), state.watch.clone());
+    spawn_watcher(app.clone(), state.watch.clone(), state.remote_copies.clone());
 }
 
 /// Listens for clipboard changes and emits `"clipboard-text"` for each copy worth translating
 /// while `watch` is on. Does nothing off Windows.
 #[cfg(not(windows))]
-pub fn spawn_watcher(app: AppHandle, watch: Arc<AtomicBool>) {
-    let _ = (app, watch);
+pub fn spawn_watcher(app: AppHandle, watch: Arc<AtomicBool>, remote_copies: Arc<AtomicBool>) {
+    let _ = (app, watch, remote_copies);
 }
 
 /// Listens for clipboard changes on its own thread and emits `"clipboard-text"` for each copy
-/// worth translating while `watch` is on.
+/// worth translating while `watch` is on; with `remote_copies` on, that includes copies Remote
+/// Desktop brings over.
 #[cfg(windows)]
-pub fn spawn_watcher(app: AppHandle, watch: Arc<AtomicBool>) {
+pub fn spawn_watcher(app: AppHandle, watch: Arc<AtomicBool>, remote_copies: Arc<AtomicBool>) {
     let spawned = std::thread::Builder::new()
         .name("clipboard-watcher".into())
-        .spawn(move || watch_clipboard(app, watch));
+        .spawn(move || watch_clipboard(app, watch, remote_copies));
     if let Err(e) = spawned {
         eprintln!("failed to start the clipboard watcher: {e}");
     }
@@ -169,15 +170,141 @@ fn excluded_from_history(value: Option<&[u8]>) -> bool {
     value.and_then(|b| b.get(..4)).is_some_and(|dword| dword == [0, 0, 0, 0])
 }
 
+/// Processes that put text from a Remote Desktop connection on this clipboard: the Remote Desktop
+/// clipboard service, the Remote Desktop Connection client, and the Remote Desktop / Windows App
+/// client (WSL also uses it for Linux apps). Remote Desktop marks all of that text "not for
+/// clipboard history".
+#[cfg_attr(not(windows), allow(dead_code))]
+const REMOTE_RELAYS: [&str; 3] = ["rdpclip.exe", "mstsc.exe", "msrdc.exe"];
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_remote_relay(exe: &str) -> bool {
+    REMOTE_RELAYS.iter().any(|r| exe.eq_ignore_ascii_case(r))
+}
+
+/// The file name at the end of a Windows path.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn exe_name(path: &str) -> String {
+    path.rsplit(['\\', '/']).next().unwrap_or(path).to_string()
+}
+
+/// Whether a copy marked "not for clipboard history" is skipped. It is, unless remote copies are
+/// on and a Remote Desktop process owns the clipboard. `owner` (the owner's file name) is only
+/// called when remote copies are on.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn history_mark_skips(remote_copies: bool, owner: impl FnOnce() -> Option<String>) -> bool {
+    !(remote_copies && owner().is_some_and(|exe| is_remote_relay(&exe)))
+}
+
+/// Win32 calls the clipboard crate does not wrap.
+#[cfg(windows)]
+mod win {
+    use std::ffi::c_void;
+
+    type Handle = *mut c_void;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetClipboardOwner() -> Handle;
+        fn GetWindowThreadProcessId(window: Handle, pid: *mut u32) -> u32;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+        fn QueryFullProcessImageNameW(process: Handle, flags: u32, name: *mut u16, size: *mut u32) -> i32;
+        fn CloseHandle(handle: Handle) -> i32;
+    }
+
+    /// File name of the process that owns the clipboard, e.g. `rdpclip.exe`. Call it with the
+    /// clipboard open, so the owner cannot change meanwhile.
+    pub fn clipboard_owner_exe() -> Option<String> {
+        // SAFETY: Win32 calls with pointers to live locals; the buffer length passed is its size
+        // and the returned length is within it; the process handle is closed before returning.
+        unsafe {
+            let window = GetClipboardOwner();
+            if window.is_null() {
+                return None;
+            }
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(window, &mut pid);
+            if pid == 0 {
+                return None;
+            }
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return None;
+            }
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len) != 0;
+            CloseHandle(process);
+            let path = buf.get(..len as usize).filter(|_| ok)?;
+            Some(super::exe_name(&String::from_utf16_lossy(path)))
+        }
+    }
+}
+
 #[cfg(windows)]
 #[derive(Clone, Serialize)]
 struct ClipboardText {
     text: String,
 }
 
+/// Most looks at one copy. A remote connection hands its text over on request, and another app
+/// (e.g. a Remote Desktop client passing the copy on) may hold the clipboard meanwhile.
 #[cfg(windows)]
-fn watch_clipboard(app: AppHandle, watch: Arc<AtomicBool>) {
-    use clipboard_win::{formats, raw, Clipboard, Monitor};
+const LOOKS: usize = 5;
+/// Wait before looking again.
+#[cfg(windows)]
+const LOOK_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(100);
+
+#[cfg(windows)]
+struct Formats {
+    /// [`DO_NOT_MONITOR`], registered.
+    skip: Vec<u32>,
+    /// [`HISTORY_FORMAT`], registered.
+    history: Option<u32>,
+}
+
+/// What one look at the clipboard found.
+#[cfg(windows)]
+enum Look {
+    Text(String),
+    /// Nothing to translate: no text, or a copy marked private.
+    Skip,
+    /// The clipboard was busy or its text could not be read.
+    Busy,
+}
+
+/// Opens the clipboard, checks the copy and reads its text; the clipboard is closed (drop) on return.
+#[cfg(windows)]
+fn look(formats: &Formats, remote_copies: bool) -> Look {
+    use clipboard_win::{formats as cf, raw, Clipboard};
+
+    let Ok(_open) = Clipboard::new_attempts(10) else { return Look::Busy };
+    if formats.skip.iter().any(|&f| raw::is_format_avail(f)) || !raw::is_format_avail(cf::CF_UNICODETEXT) {
+        return Look::Skip;
+    }
+    if let Some(f) = formats.history.filter(|&f| raw::is_format_avail(f)) {
+        let mut data = Vec::new();
+        let read = raw::get_vec(f, &mut data).is_ok();
+        if excluded_from_history(read.then_some(data.as_slice()))
+            && history_mark_skips(remote_copies, win::clipboard_owner_exe)
+        {
+            return Look::Skip;
+        }
+    }
+    match clipboard_win::get::<String, _>(cf::Unicode) {
+        Ok(text) => Look::Text(text),
+        Err(_) => Look::Busy,
+    }
+}
+
+#[cfg(windows)]
+fn watch_clipboard(app: AppHandle, watch: Arc<AtomicBool>, remote_copies: Arc<AtomicBool>) {
+    use clipboard_win::{raw, Monitor};
 
     let mut monitor = match Monitor::new() {
         Ok(m) => m,
@@ -186,12 +313,10 @@ fn watch_clipboard(app: AppHandle, watch: Arc<AtomicBool>) {
             return;
         }
     };
-    let skip_formats: Vec<u32> = DO_NOT_MONITOR
-        .into_iter()
-        .filter_map(raw::register_format)
-        .map(|f| f.get())
-        .collect();
-    let history_format = raw::register_format(HISTORY_FORMAT).map(|f| f.get());
+    let formats = Formats {
+        skip: DO_NOT_MONITOR.into_iter().filter_map(raw::register_format).map(|f| f.get()).collect(),
+        history: raw::register_format(HISTORY_FORMAT).map(|f| f.get()),
+    };
     loop {
         match monitor.recv() {
             Ok(true) => {}
@@ -205,28 +330,23 @@ fn watch_clipboard(app: AppHandle, watch: Arc<AtomicBool>) {
         if !watch.load(Ordering::SeqCst) {
             continue;
         }
-        // Read with the clipboard open, and close it (drop) before emitting. Any read failure skips
-        // this copy only.
-        let text = {
-            let Ok(_open) = Clipboard::new_attempts(10) else { continue };
-            if skip_formats.iter().any(|&f| raw::is_format_avail(f))
-                || !raw::is_format_avail(formats::CF_UNICODETEXT)
-            {
-                continue;
+        // Every look checks the copy again, so one that changed meanwhile is never let through
+        // unchecked. A copy still unreadable after the last look is skipped.
+        let mut text = None;
+        for n in 0..LOOKS {
+            if n > 0 {
+                std::thread::sleep(LOOK_AGAIN_AFTER);
             }
-            if let Some(f) = history_format.filter(|&f| raw::is_format_avail(f)) {
-                let mut data = Vec::new();
-                let read = raw::get_vec(f, &mut data).is_ok();
-                if excluded_from_history(read.then_some(data.as_slice())) {
-                    continue;
+            match look(&formats, remote_copies.load(Ordering::SeqCst)) {
+                Look::Text(t) => {
+                    text = Some(t);
+                    break;
                 }
+                Look::Skip => break,
+                Look::Busy => {}
             }
-            match clipboard_win::get::<String, _>(formats::Unicode) {
-                Ok(text) => text,
-                Err(_) => continue,
-            }
-        };
-        let Some(text) = translator_core::clip_candidate(&text) else { continue };
+        }
+        let Some(text) = text.as_deref().and_then(translator_core::clip_candidate) else { continue };
         if app.emit("clipboard-text", ClipboardText { text }).is_err() {
             eprintln!("failed to emit copied text");
         }
@@ -269,6 +389,33 @@ pub(crate) mod tests {
         assert!(!excluded_from_history(Some(&[])));
         // GlobalSize may round the block up: only the first DWORD counts.
         assert!(excluded_from_history(Some(&[0, 0, 0, 0, 7, 7, 7, 7])));
+    }
+
+    #[test]
+    fn remote_relays_are_matched_by_file_name() {
+        for exe in ["rdpclip.exe", "RDPCLIP.EXE", "mstsc.exe", "msrdc.exe"] {
+            assert!(is_remote_relay(exe), "{exe}");
+        }
+        for exe in ["GameViewer.exe", "KeePass.exe", "rdpclip", "rdpclip.exe.bak", ""] {
+            assert!(!is_remote_relay(exe), "{exe}");
+        }
+        assert_eq!(exe_name(r"C:\Windows\System32\rdpclip.exe"), "rdpclip.exe");
+        assert_eq!(exe_name("rdpclip.exe"), "rdpclip.exe");
+    }
+
+    #[test]
+    fn the_history_mark_skips_unless_remote_copies_are_on_and_remote_desktop_owns_the_clipboard() {
+        let owner = |exe: Option<&'static str>| move || exe.map(str::to_string);
+        assert!(history_mark_skips(false, owner(Some("rdpclip.exe"))));
+        assert!(history_mark_skips(true, owner(Some("KeePass.exe"))));
+        assert!(history_mark_skips(true, owner(None)));
+        assert!(!history_mark_skips(true, owner(Some("rdpclip.exe"))));
+        assert!(!history_mark_skips(true, owner(Some("mstsc.exe"))));
+    }
+
+    #[test]
+    fn the_owner_is_not_looked_up_while_remote_copies_are_off() {
+        assert!(history_mark_skips(false, || panic!("owner looked up")));
     }
 
     #[test]

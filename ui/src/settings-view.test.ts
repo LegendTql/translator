@@ -23,6 +23,7 @@ const base: Settings = {
   layout: "stacked",
   clipboard_watch: false,
   clipboard_shortcut: "Ctrl+Alt+T",
+  clipboard_remote: false,
   picture_reader: "windows",
   picture_ai_engine: null,
 };
@@ -66,6 +67,7 @@ describe("rowsToSettings", () => {
     layout: "side",
     clipboard_watch: true,
     clipboard_shortcut: "Ctrl+Alt+V",
+    clipboard_remote: true,
     picture_reader: "ai",
     picture_ai_engine: "openai:p1",
   };
@@ -83,6 +85,7 @@ describe("rowsToSettings", () => {
     expect(s.font_size).toBe(18);
     expect(s.clipboard_watch).toBe(true);
     expect(s.clipboard_shortcut).toBe("Ctrl+Alt+V");
+    expect(s.clipboard_remote).toBe(true);
     expect(s.picture_reader).toBe("ai");
     expect(s.picture_ai_engine).toBe("openai:p1");
   });
@@ -135,7 +138,7 @@ describe("defaultEngineChoices", () => {
 });
 
 describe("rowsToSettings extras", () => {
-  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", deepseek_model: "d", openai_profiles: [], proxy_url: null, auto_copy: true, theme_mode: "system" as const, accent: "#0A64D6", ui_font: "", code_font: "", font_size: 15, layout: "stacked" as const, clipboard_watch: false, clipboard_shortcut: "Ctrl+Alt+T", picture_reader: "windows", picture_ai_engine: null };
+  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", deepseek_model: "d", openai_profiles: [], proxy_url: null, auto_copy: true, theme_mode: "system" as const, accent: "#0A64D6", ui_font: "", code_font: "", font_size: 15, layout: "stacked" as const, clipboard_watch: false, clipboard_shortcut: "Ctrl+Alt+T", clipboard_remote: false, picture_reader: "windows", picture_ai_engine: null };
   it("drops keys_set from the payload", () => {
     const s = rowsToSettings({ ...base, keys_set: { claude: true } }, rows);
     expect("keys_set" in s).toBe(false);

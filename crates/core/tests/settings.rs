@@ -227,7 +227,7 @@ fn old_settings_without_new_fields_load() {
     let mut v = serde_json::to_value(Settings::default()).unwrap();
     let obj = v.as_object_mut().unwrap();
     // Later tasks add their fields here.
-    let new_fields: &[&str] = &["proxy_url", "auto_copy", "theme_mode", "accent", "ui_font", "code_font", "font_size", "layout", "clipboard_watch", "clipboard_shortcut"];
+    let new_fields: &[&str] = &["proxy_url", "auto_copy", "theme_mode", "accent", "ui_font", "code_font", "font_size", "layout", "clipboard_watch", "clipboard_shortcut", "clipboard_remote"];
     for field in new_fields {
         assert!(obj.remove(*field).is_some(), "{field} is not serialized");
     }
@@ -245,6 +245,7 @@ fn old_settings_without_new_fields_load() {
     assert_eq!(s.layout, "stacked");
     assert!(!s.clipboard_watch);
     assert_eq!(s.clipboard_shortcut, "Ctrl+Alt+T");
+    assert!(!s.clipboard_remote);
     assert!(!dir.path().join("settings.json.bad").exists());
 }
 
@@ -386,6 +387,7 @@ fn clipboard_defaults() {
     let d = Settings::default();
     assert!(!d.clipboard_watch);
     assert_eq!(d.clipboard_shortcut, "Ctrl+Alt+T");
+    assert!(!d.clipboard_remote);
 }
 
 #[test]

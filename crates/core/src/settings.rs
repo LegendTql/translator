@@ -65,6 +65,10 @@ pub struct Settings {
     /// Global shortcut that toggles clipboard translation (default Ctrl+Alt+T); empty means none.
     #[serde(default = "default_clipboard_shortcut")]
     pub clipboard_shortcut: String,
+    /// Also translate text that Remote Desktop brings over from another computer. Remote Desktop
+    /// marks it "not for clipboard history", which otherwise counts as private.
+    #[serde(default)]
+    pub clipboard_remote: bool,
     /// How a picture's text is read: `"windows"` (built-in OCR) or `"ai"`.
     #[serde(default = "default_picture_reader")]
     pub picture_reader: String,
@@ -97,6 +101,7 @@ impl std::fmt::Debug for Settings {
             layout,
             clipboard_watch,
             clipboard_shortcut,
+            clipboard_remote,
             picture_reader,
             picture_ai_engine,
         } = self;
@@ -121,6 +126,7 @@ impl std::fmt::Debug for Settings {
             .field("layout", layout)
             .field("clipboard_watch", clipboard_watch)
             .field("clipboard_shortcut", clipboard_shortcut)
+            .field("clipboard_remote", clipboard_remote)
             .field("picture_reader", picture_reader)
             .field("picture_ai_engine", picture_ai_engine)
             .finish()
@@ -244,6 +250,7 @@ impl Default for Settings {
             layout: default_layout(),
             clipboard_watch: false,
             clipboard_shortcut: default_clipboard_shortcut(),
+            clipboard_remote: false,
             picture_reader: default_picture_reader(),
             picture_ai_engine: None,
         }
