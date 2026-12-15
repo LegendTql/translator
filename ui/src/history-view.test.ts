@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HistoryEntry } from "./api";
 
 const mk = (id: string, created_at: number, source_text: string, output: string, starred = false): HistoryEntry => ({
-  id, created_at, source_text, output, source: "en", target: "zh-Hans", engine: "google-free", starred,
+  id, created_at, source_text, output, source: "en", target: "zh-Hans", engine: "google-free", starred, from_picture: false,
 });
 const now = Date.now();
 const day = 86_400_000;
@@ -67,6 +67,20 @@ describe("history view", () => {
     expect(rows()[1].getAttribute("aria-selected")).toBe("false");
     expect(q(".history-panel").getAttribute("role")).toBe("dialog");
     expect(q(".overlay").hasAttribute("data-tauri-drag-region")).toBe(true);
+  });
+
+  it("rows from a picture show a picture icon before the time", async () => {
+    vi.mocked(api.listHistory).mockResolvedValue([{ ...mk("p", now, "From a picture", "来自图片"), from_picture: true }, mk("t", now - 1000, "Typed", "打字")]);
+    await open();
+    const [pic, typed] = rows();
+    const icon = pic.querySelector('[aria-label="From a picture"]')!;
+    expect(icon).not.toBeNull();
+    expect(icon.tagName.toLowerCase()).toBe("svg");
+    expect(icon.getAttribute("role")).toBe("img");
+    const time = pic.querySelector(".time")!;
+    expect(time.firstChild).toBe(icon);
+    expect(time.textContent).toMatch(/^\d\d:\d\d$/);
+    expect(typed.querySelector('[aria-label="From a picture"]')).toBeNull();
   });
 
   it("filters live and shows empty states", async () => {

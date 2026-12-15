@@ -24,6 +24,8 @@ const base: Settings = {
   clipboard_watch: false,
   clipboard_shortcut: "Ctrl+Alt+T",
   clipboard_remote: false,
+  picture_reader: "windows",
+  picture_ai_engine: null,
 };
 
 describe("addRule", () => {
@@ -66,6 +68,8 @@ describe("rowsToSettings", () => {
     clipboard_watch: true,
     clipboard_shortcut: "Ctrl+Alt+V",
     clipboard_remote: true,
+    picture_reader: "ai",
+    picture_ai_engine: "openai:p1",
   };
   it("overlays the edited fields and keeps the rest of the base", () => {
     const s = rowsToSettings(base, rows);
@@ -82,6 +86,8 @@ describe("rowsToSettings", () => {
     expect(s.clipboard_watch).toBe(true);
     expect(s.clipboard_shortcut).toBe("Ctrl+Alt+V");
     expect(s.clipboard_remote).toBe(true);
+    expect(s.picture_reader).toBe("ai");
+    expect(s.picture_ai_engine).toBe("openai:p1");
   });
   it("trims the font names and clamps the text size", () => {
     expect(rowsToSettings(base, rows).ui_font).toBe("Segoe UI");
@@ -132,7 +138,7 @@ describe("defaultEngineChoices", () => {
 });
 
 describe("rowsToSettings extras", () => {
-  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", deepseek_model: "d", openai_profiles: [], proxy_url: null, auto_copy: true, theme_mode: "system" as const, accent: "#0A64D6", ui_font: "", code_font: "", font_size: 15, layout: "stacked" as const, clipboard_watch: false, clipboard_shortcut: "Ctrl+Alt+T", clipboard_remote: false };
+  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", deepseek_model: "d", openai_profiles: [], proxy_url: null, auto_copy: true, theme_mode: "system" as const, accent: "#0A64D6", ui_font: "", code_font: "", font_size: 15, layout: "stacked" as const, clipboard_watch: false, clipboard_shortcut: "Ctrl+Alt+T", clipboard_remote: false, picture_reader: "windows", picture_ai_engine: null };
   it("drops keys_set from the payload", () => {
     const s = rowsToSettings({ ...base, keys_set: { claude: true } }, rows);
     expect("keys_set" in s).toBe(false);

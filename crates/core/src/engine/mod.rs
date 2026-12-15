@@ -4,12 +4,14 @@ pub mod anthropic;
 pub mod deepl;
 pub mod google;
 pub mod google_free;
+pub mod list;
 pub mod mt;
 pub mod openai;
 pub mod prompt;
 pub mod segments;
 pub mod sse;
 pub mod tokens;
+pub mod vision;
 
 use std::fmt;
 use std::pin::Pin;
@@ -119,6 +121,15 @@ pub trait Translator: Send + Sync {
     /// True for LLM engines, which need code blocks swapped for placeholders.
     fn needs_code_protection(&self) -> bool;
     async fn translate(&self, req: TranslateRequest) -> Result<ChunkStream, EngineError>;
+    /// Translates independent paragraphs, returning one translation per item, in order.
+    async fn translate_list(
+        &self,
+        items: Vec<String>,
+        source: SourceChoice,
+        target: TargetLang,
+    ) -> Result<Vec<String>, EngineError> {
+        list::via_markers(self, items, source, target).await
+    }
 }
 
 #[async_trait]
@@ -154,7 +165,7 @@ pub fn map_http_status(engine: &str, status: u16, body: &str) -> EngineError {
     }
 }
 
-fn body_message(body: &str) -> String {
+pub(crate) fn body_message(body: &str) -> String {
     let from_json = serde_json::from_str::<serde_json::Value>(body).ok().and_then(|v| {
         v.pointer("/error/message")
             .or_else(|| v.get("message"))

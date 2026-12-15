@@ -24,6 +24,22 @@ function h<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+const SVG = "http://www.w3.org/2000/svg";
+/** The small picture mark on entries saved from a picture. */
+function pictureIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  for (const [k, v] of Object.entries({
+    class: "from-picture", width: "12", height: "12", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2",
+    "stroke-linecap": "round", "stroke-linejoin": "round", role: "img", "aria-label": "From a picture",
+  })) svg.setAttribute(k, v);
+  const rect = document.createElementNS(SVG, "rect");
+  for (const [k, v] of Object.entries({ x: "3", y: "4", width: "18", height: "16", rx: "2" })) rect.setAttribute(k, v);
+  const path = document.createElementNS(SVG, "path");
+  path.setAttribute("d", "M21 16l-5-5-9 9");
+  svg.append(rect, path);
+  return svg;
+}
+
 /** Opens the page and resolves when it closes. */
 export async function openHistory(opts: HistoryOptions): Promise<void> {
   if (open) return;
@@ -145,7 +161,7 @@ function show(all: HistoryEntry[], opts: HistoryOptions): Promise<void> {
       const r = h(
         "div",
         { className: "entry", role: "option" },
-        h("span", { className: "time", textContent: timeLabel(e.created_at) }),
+        h("span", { className: "time" }, ...(e.from_picture ? [pictureIcon()] : []), timeLabel(e.created_at)),
         star,
         h("div", { className: "text" }, h("div", { className: "src", textContent: e.source_text.slice(0, PREVIEW_CHARS) }), h("div", { className: "out", textContent: e.output.slice(0, PREVIEW_CHARS) })),
         del,

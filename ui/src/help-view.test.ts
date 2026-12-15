@@ -16,7 +16,7 @@ describe("help page", () => {
     expect(panel.getAttribute("role")).toBe("dialog");
     expect(panel.querySelector("h2")!.textContent).toBe("Help");
     const titles = [...panel.querySelectorAll("h3")].map((h) => h.textContent);
-    expect(titles).toEqual(["Translating", "Output", "Pages", "History page", "Global"]);
+    expect(titles).toEqual(["Translating", "Output", "Pictures", "Pages", "History page", "Global"]);
     const rows = [...panel.querySelectorAll("tr")].map((tr) => [...tr.children].map((c) => c.textContent));
     expect(rows).toEqual([
       ["Ctrl+Enter", "Translate now and save to history"],
@@ -28,6 +28,10 @@ describe("help page", () => {
       ["Ctrl+Alt+C", "Copy formatted"],
       ["Click a sentence", "Highlight the matching sentence"],
       ["Esc", "Clear the highlight"],
+      ["Ctrl+O", "Open a picture"],
+      ["Ctrl+V", "Paste a picture (when the clipboard has no text)"],
+      ["Space (hold)", "Show the original picture"],
+      ["Esc", "Close the picture"],
       ["Ctrl+H", "History"],
       ["F1", "Help"],
       ["Ctrl+,", "Settings"],
@@ -38,7 +42,7 @@ describe("help page", () => {
       ["Delete", "Remove it"],
       ["Ctrl+Alt+T", "Turn clipboard translation on or off (works in any app)"],
     ]);
-    expect(HELP_ROWS.map((g) => g.title)).toEqual(titles.slice(0, 4));
+    expect(HELP_ROWS.map((g) => g.title)).toEqual(titles.slice(0, 5));
   });
 
   it("takes focus when it opens", () => {

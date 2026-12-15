@@ -16,20 +16,27 @@ tauri-plugin-window-state = "2.5"
 tauri-plugin-opener = "2.7"
 tauri-plugin-global-shortcut = "2.4"
 tauri-plugin-notification = "2.8"
+# The Save dialog for translated pictures; used from Rust only.
+tauri-plugin-dialog = "2.9"
 serde = { version = "1", features = ["derive"] }
 futures = "0.3"
 reqwest = { version = "0.13", default-features = false }
 keyring-core = "1.1"
 # System font families for Settings › Appearance (pure Rust; reads the Windows font folders).
 fontdb = { version = "0.24", default-features = false, features = ["fs", "memmap"] }
+# Decodes the picture's file name sent in a header.
+percent-encoding = "2.3"
 
 [dev-dependencies]
 serde_json = "1"
+async-trait = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { version = "1.1", default-features = false }
 # WM_CLIPBOARDUPDATE listener for "Translate copied text"; already in the lock through arboard.
 clipboard-win = { version = "5.5", features = ["monitor"] }
+# Windows.Media.Ocr reads the text in pictures; already in the lock through tauri.
+windows = { version = "0.62", features = ["Media_Ocr", "Graphics_Imaging", "Storage_Streams", "Foundation", "Foundation_Collections", "Globalization"] }
 
 [target.'cfg(not(windows))'.dependencies]
 keyring-core = { version = "1.1", features = ["sample"] }

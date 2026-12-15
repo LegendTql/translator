@@ -2,8 +2,11 @@
 
 use async_trait::async_trait;
 use futures::stream;
+use html_escape::encode_text;
+use scraper::Html;
 
 use super::segments::{segment_to_markdown, splice, to_segments};
+use crate::{SourceChoice, TargetLang};
 use super::{Chunk, ChunkStream, EngineError, SegmentTranslator, TranslateRequest, Translator};
 
 pub struct MtTranslator<S: SegmentTranslator>(pub S);
@@ -43,6 +46,25 @@ impl<S: SegmentTranslator> Translator for MtTranslator<S> {
         };
         Ok(Box::pin(stream::iter([Ok(Chunk::Text { text: out })])))
     }
+
+    async fn translate_list(
+        &self,
+        items: Vec<String>,
+        source: SourceChoice,
+        target: TargetLang,
+    ) -> Result<Vec<String>, EngineError> {
+        let htmls = items.iter().map(|s| encode_text(s).into_owned()).collect::<Vec<_>>();
+        let mut out = Vec::with_capacity(htmls.len());
+        for batch in batches(htmls, self.0.max_segments(), self.0.max_batch_bytes()) {
+            let n = batch.len();
+            let translated = self.0.translate_html(batch, source, target).await?;
+            if translated.len() != n {
+                return Err(EngineError::Api(self.0.display_name(), "unexpected response".into()));
+            }
+            out.extend(translated.iter().map(|h| html_to_text(h)));
+        }
+        Ok(out)
+    }
 }
 
 /// Splits segments, in order, into requests of at most `max_segments` entries and
@@ -78,4 +100,9 @@ pub(super) fn texts_at(
         .iter()
         .map(|t| t[field].as_str().map(str::to_string).ok_or_else(bad))
         .collect()
+}
+
+/// Plain text of a translated segment: tags dropped, entities decoded.
+fn html_to_text(html: &str) -> String {
+    Html::parse_fragment(html).root_element().text().collect()
 }

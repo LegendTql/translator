@@ -4,7 +4,7 @@ import { dayLabel, filterEntries, groupByDay, timeLabel } from "./history";
 
 const at = (y: number, mo: number, d: number, h = 12, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
 const entry = (id: string, created_at: number, source_text = "x", output = "y", starred = false): HistoryEntry => ({
-  id, created_at, source_text, output, source: "en", target: "zh-Hans", engine: "google-free", starred,
+  id, created_at, source_text, output, source: "en", target: "zh-Hans", engine: "google-free", starred, from_picture: false,
 });
 
 describe("timeLabel", () => {

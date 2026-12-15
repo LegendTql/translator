@@ -20,6 +20,7 @@ eventsource-stream = "0.2"
 scraper = "0.29"
 html-escape = "0.3"
 async-stream = "0.3.6"
+base64 = "0.22"
 
 [dev-dependencies]
 tempfile = "3"

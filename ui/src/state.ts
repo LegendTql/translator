@@ -1,5 +1,8 @@
 import type { NewHistoryEntry } from "./api";
 
+/** Shown instead of a translation when no engine is usable. */
+export const NO_ENGINE = "Set up an engine in Settings (Ctrl+,) to start translating.";
+
 export type SourceChoice = { kind: "auto" } | { kind: "lang"; lang: string };
 export type Update = { kind: "chunk"; text: string } | { kind: "truncated" } | { kind: "notice"; text: string } | { kind: "done" } | { kind: "error"; message: string };
 export interface State {
@@ -15,7 +18,8 @@ export interface State {
   fromClipboard: boolean;
   /** The user copied (Ctrl+C in the output, a Copy button) while the request was in flight: no auto-copy for it. */
   manualCopy: boolean;
-  lastOk: { text: string; source: string; target: string; engine: string } | null;
+  /** `from_picture`: a restored picture entry's result, saved again as one. */
+  lastOk: { text: string; source: string; target: string; engine: string; from_picture?: boolean } | null;
   /** `fromClipboard` is the request's own flag, kept when the user edits the text while it streams. */
   inFlight: { text: string; source: string; target: string; engine: string; fromClipboard: boolean; save: boolean } | null;
   /** Ctrl+Enter asked to save this text; consumed by the request it starts (or by an equal finished one). */
@@ -31,7 +35,7 @@ export type Event =
   | { type: "translation"; seq: number; update: Update }
   | { type: "enginesChanged"; engines: string[]; engine: string }
   | { type: "clearInput" } | { type: "clipboardText"; text: string } | { type: "settingsChanged"; autoCopy: boolean } | { type: "manualCopy" }
-  | { type: "restore"; entry: { source_text: string; output: string; source: string; target: string } };
+  | { type: "restore"; entry: { source_text: string; output: string; source: string; target: string; from_picture?: boolean } };
 export type Effect =
   | { type: "scheduleDebounce" } | { type: "cancelDebounce" } | { type: "detect"; text: string }
   | { type: "resolve"; source: SourceChoice; text: string }
@@ -65,7 +69,7 @@ function translate(s: State): [State, Effect[]] {
   if (s.lastOk && sameRequest(s.lastOk, req)) {
     if (!wantSave) return [s, []];
     const { text, ...rest } = s.lastOk;
-    return [{ ...s, saveFor: null }, [{ type: "saveHistory", entry: { source_text: text, output: s.output, ...rest } }]];
+    return [{ ...s, saveFor: null }, [{ type: "saveHistory", entry: { source_text: text, output: s.output, from_picture: false, ...rest } }]];
   }
   if (s.inFlight && sameRequest(s.inFlight, req)) {
     return wantSave ? [{ ...s, saveFor: null, inFlight: { ...s.inFlight, save: true } }, []] : [s, []];
@@ -131,7 +135,7 @@ export function update(s: State, e: Event): [State, Effect[]] {
     case "translateNow": {
       if (e.save && s.restored && s.lastOk && s.lastOk.text === s.text && s.lastOk.engine === s.engine && !s.inFlight) {
         const { text, ...rest } = s.lastOk;
-        return [s, [{ type: "cancelDebounce" }, { type: "saveHistory", entry: { source_text: text, output: s.output, ...rest } }]];
+        return [s, [{ type: "cancelDebounce" }, { type: "saveHistory", entry: { source_text: text, output: s.output, from_picture: false, ...rest } }]];
       }
       const [n, fx] = startPipeline(e.save && !isBlank(s.text) ? { ...s, saveFor: s.text } : s);
       return [n, [{ type: "cancelDebounce" }, ...fx]];
@@ -183,7 +187,8 @@ export function update(s: State, e: Event): [State, Effect[]] {
           target: e2.target, targetManual: false, sourceManual: false,
           source: lang ? { kind: "lang", lang } : { kind: "auto" },
           detection: { top: lang, ranked: lang ? [lang] : [] },
-          lastOk: { text: e2.source_text, source: e2.source, target: e2.target, engine: s.engine }, inFlight: null,
+          lastOk: { text: e2.source_text, source: e2.source, target: e2.target, engine: s.engine, from_picture: e2.from_picture ?? false },
+          inFlight: null,
         },
         [{ type: "cancel" }, { type: "cancelDebounce" }],
       ];
@@ -204,7 +209,7 @@ export function update(s: State, e: Event): [State, Effect[]] {
           if (s.autoCopy && !fromClipboard && !s.manualCopy && s.output !== "") fx.push({ type: "copy", markdown: s.output });
           if (save && s.output !== "") {
             const { text, ...rest } = req as Request;
-            fx.push({ type: "saveHistory", entry: { source_text: text, output: s.output, ...rest } });
+            fx.push({ type: "saveHistory", entry: { source_text: text, output: s.output, from_picture: false, ...rest } });
           }
           return [n, fx];
         }
