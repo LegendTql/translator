@@ -132,6 +132,17 @@ bringing the window to the front. It is off by default and the setting is saved.
   limit, images, and copies a password manager marks as private (the Windows do-not-monitor
   and clipboard-history formats) are ignored. Copies made while this window is focused are
   ignored.
+- **Remote connections.** Remote Desktop marks text it brings over from another computer as
+  "not for clipboard history", the same mark some password managers use, so by default it is
+  ignored. Turn on Settings › Clipboard › Include remote connections to translate it: the mark is
+  then not counted when Remote Desktop put the text on the clipboard (`rdpclip.exe`, `mstsc.exe`,
+  or `msrdc.exe`, which WSL also uses for Linux apps). On some PCs `rdpclip.exe` also takes over
+  what a remote-control app (such as UU Remote) copies and adds the mark; this covers those
+  copies too. Text a password manager hides from clipboard
+  apps (the do-not-monitor formats) is still ignored, but while this is on a password copied on
+  the remote computer is translated if its password manager only uses the history mark.
+- When the clipboard is busy or its text cannot be read yet (a remote connection hands the text
+  over on request), the copy is tried again for about half a second.
 - The translation is never copied back automatically, so pasting still gives what you
   copied. The text this app copies itself (Copy buttons, auto-copy) is not translated again.
 - The shortcut is changed in Settings › Clipboard: click the field and press the combination
@@ -233,18 +244,22 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 20. In Settings › Clipboard, click the Shortcut field and press a combination such as
     Ctrl+Alt+G: the field shows it and Save keeps it. Pressing a combination another app
     already uses makes Settings show the error.
-21. History: translate `Hello` with Ctrl+Enter; a toast says "Saved to history". Press
+21. Remote connections: with Clipboard translation on, turn on Settings › Clipboard › Include
+    remote connections and Save. Copy text on another computer in a Remote Desktop window (and in
+    any remote-control app you use): it is translated without the app coming to the front. A
+    password copied there from KeePass is still ignored.
+22. History: translate `Hello` with Ctrl+Enter; a toast says "Saved to history". Press
     Ctrl+Enter again without editing: History still has one entry for it.
-22. Type text and wait for it to translate, and copy text with Clipboard translation on:
+23. Type text and wait for it to translate, and copy text with Clipboard translation on:
     neither appears in History.
-23. Ctrl+H (or the clock button) opens History. Entries sit under day headings (Today, and
+24. Ctrl+H (or the clock button) opens History. Entries sit under day headings (Today, and
     older days such as `Mon, Dec 7`) with a 24-hour time.
-24. Search `你好` and `hello`: the list narrows live; text with no match shows "No matches".
-25. Star an entry (☆ button or Ctrl+S) and turn on **★ only**: only starred entries remain.
-26. Press ↓ to focus an entry and Delete: it is removed. Delete in the search box only edits text.
-27. Enter on an entry (or a click) closes History and shows its text and translation without
+25. Search `你好` and `hello`: the list narrows live; text with no match shows "No matches".
+26. Star an entry (☆ button or Ctrl+S) and turn on **★ only**: only starred entries remain.
+27. Press ↓ to focus an entry and Delete: it is removed. Delete in the search box only edits text.
+28. Enter on an entry (or a click) closes History and shows its text and translation without
     translating again; Ctrl+Enter then saves it as it is.
-28. Close and restart the app: History is still there, stars included.
+29. Close and restart the app: History is still there, stars included.
 
 Note: Ctrl+Alt+C is the same as AltGr+C on some keyboard layouts and may clash with
 typing there; Ctrl+Shift+C and the Copy formatted button still work.

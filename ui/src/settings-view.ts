@@ -9,6 +9,7 @@ export type SettingsRows = Pick<
   Settings,
   | "rules" | "fallback_target" | "fallback_target_alt" | "default_engine" | "debounce_ms" | "claude_model" | "deepseek_model" | "openai_profiles" | "proxy_url" | "auto_copy"
   | "theme_mode" | "accent" | "ui_font" | "code_font" | "font_size" | "layout" | "clipboard_watch" | "clipboard_shortcut"
+  | "clipboard_remote"
 >;
 
 /** Appends a rule for the first source without one, targeting `fallback`; unchanged if all have one. */
@@ -71,6 +72,10 @@ export function fontChoices(families: string[], current: string, defaultLabel: s
 }
 
 export const keyFieldPlaceholder = (hasKey: boolean): string => (hasKey ? "•••• set" : "");
+
+/** Help line under Settings › Clipboard › Include remote connections. */
+export const REMOTE_HELP =
+  "Also translate text copied on another computer through a remote connection (Remote Desktop marks it as private). Text a password manager hides from clipboard apps is still ignored.";
 
 export interface SettingsOptions {
   /** Called after settings were saved or a key changed, so the main window can refresh its engines. */
@@ -164,6 +169,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       layout: dto.layout,
       clipboard_watch: dto.clipboard_watch,
       clipboard_shortcut: dto.clipboard_shortcut,
+      clipboard_remote: dto.clipboard_remote,
     };
     // What Cancel and Esc go back to: the theme as last saved.
     let savedTheme = themeOf(dto);
@@ -283,6 +289,8 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       rows.clipboard_watch = on;
       watch.checked = on;
     };
+    const remote = h("input", { type: "checkbox", checked: rows.clipboard_remote });
+    remote.addEventListener("change", () => (rows.clipboard_remote = remote.checked));
     // The shortcut field records a key press instead of taking typed text.
     const shortcut = h("input", { type: "text", value: rows.clipboard_shortcut, readOnly: true });
     shortcut.dataset.recorder = "";
@@ -459,6 +467,8 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
         field("Shortcut", shortcut),
         h("p", { className: "help", textContent: "Click and press a combination. Backspace removes it. Works from any app." }),
         ...(dto.shortcut_error ? [h("p", { className: "help error", role: "alert", textContent: dto.shortcut_error })] : []),
+        field("Include remote connections", remote),
+        h("p", { className: "help", textContent: REMOTE_HELP }),
       ),
       group("Behavior",
         field("Debounce (ms)", debounce),

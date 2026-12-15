@@ -26,6 +26,7 @@ const settingsDto = {
   layout: "stacked",
   clipboard_watch: false,
   clipboard_shortcut: "Ctrl+Alt+T",
+  clipboard_remote: false,
   shortcut_error: null,
   keys_set: { claude: true },
 };

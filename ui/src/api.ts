@@ -37,6 +37,8 @@ export interface Settings {
   clipboard_watch: boolean;
   /** Global shortcut that toggles `clipboard_watch`; empty for none. */
   clipboard_shortcut: string;
+  /** Also translate text Remote Desktop brings over from another computer. */
+  clipboard_remote: boolean;
 }
 export interface SettingsDto extends Settings {
   keys_set: Record<string, boolean>;
