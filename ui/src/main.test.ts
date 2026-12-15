@@ -1101,8 +1101,11 @@ describe("picture", () => {
 
   it("esc restores the text view", async () => {
     const input = byId<HTMLTextAreaElement>("input");
+    vi.mocked(api.translate).mockClear();
     input.value = "typed before the picture";
     input.dispatchEvent(new Event("input"));
+    // Let the typed text's debounced translation start first, so it can't change the output mid-test.
+    await vi.waitFor(() => expect(api.translate).toHaveBeenCalled(), { timeout: 3000 });
     await flush();
     const output = byId("output").textContent;
     paste([png()]);
