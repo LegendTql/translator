@@ -1,7 +1,8 @@
 import type { NewHistoryEntry } from "./api";
+import { t } from "./i18n";
 
 /** Shown instead of a translation when no engine is usable. */
-export const NO_ENGINE = "Set up an engine in Settings (Ctrl+,) to start translating.";
+export const noEngineText = (): string => t("main.noEngine");
 
 export type SourceChoice = { kind: "auto" } | { kind: "lang"; lang: string };
 export type Update = { kind: "chunk"; text: string } | { kind: "truncated" } | { kind: "notice"; text: string } | { kind: "done" } | { kind: "error"; message: string };
@@ -235,8 +236,8 @@ function switchEngine(s: State, engine: string): [State, Effect[]] {
 export function statusText(s: State, names: { lang(code: string): string; target(tag: string): string }): string {
   if (isBlank(s.text) || s.target === null) return "";
   const target = names.target(s.target);
-  if (s.sourceManual && s.source && s.source.kind === "lang") return `${names.lang(s.source.lang)} (manual) → ${target}`;
+  if (s.sourceManual && s.source && s.source.kind === "lang") return t("status.manual", { lang: names.lang(s.source.lang), target });
   const top = s.detection?.top;
-  if (top) return `Detected: ${names.lang(top)} → ${target}`;
-  return `Language not recognized → ${target}`;
+  if (top) return t("status.detected", { lang: names.lang(top), target });
+  return t("status.unknown", { target });
 }

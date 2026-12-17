@@ -16,7 +16,8 @@ vi.mock("./api", () => ({
 }));
 
 import * as api from "./api";
-import { closePicture, isPictureOpen, onSelectionChanged, openPicture, pictureTarget, savePictureToHistory, type PictureContext } from "./picture-view";
+import { closePicture, isPictureOpen, onSelectionChanged, openPicture, pictureTarget, refreshPictureText, savePictureToHistory, type PictureContext } from "./picture-view";
+import { setLanguage } from "./i18n";
 
 const flush = async () => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
@@ -533,5 +534,47 @@ describe("picture view", () => {
     vi.mocked(api.translateParagraphs).mockResolvedValue(["<b>bold</b>"]);
     await openPicture(png(), "a.png", ctx());
     expect(byId("picture").querySelector("img, b")).toBeNull();
+  });
+});
+
+describe("picture view in Chinese", () => {
+  beforeEach(() => setLanguage("zh-Hans"));
+  afterEach(() => setLanguage("en"));
+
+  it("shows 正在识别… and 正在翻译…, and Chinese toasts and errors", async () => {
+    let finishRead: (r: ReadResult) => void = () => {};
+    vi.mocked(api.readPicture).mockReturnValue(new Promise((r) => (finishRead = r)));
+    const done = openPicture(png(), "a.png", ctx());
+    await flush();
+    expect(statusText()).toBe("正在识别…");
+    finishRead(read(["Hello"]));
+    await done;
+    byId("picture-copy-text").click();
+    await flush();
+    expect(byId("toast").textContent).toBe("文字已复制");
+  });
+
+  it("no text, not a picture and the AI status line are Chinese", async () => {
+    vi.mocked(api.readPicture).mockResolvedValue(read([]));
+    await openPicture(png(), "a.png", ctx());
+    expect(statusText()).toBe("图片中没有找到文字");
+    await openPicture(new Blob(["x"], { type: "text/plain" }), "a.txt", ctx());
+    expect(byId("picture-error").textContent).toBe("这个文件不是本应用能打开的图片。");
+    await openPicture(png(), "a.png", aiCtx());
+    expect(statusText()).toBe("由 Claude 识别并翻译 · 设置 › 图片");
+  });
+
+  it("an open picture's status follows a language switch", async () => {
+    let finishRead: (r: ReadResult) => void = () => {};
+    vi.mocked(api.readPicture).mockReturnValue(new Promise((r) => (finishRead = r)));
+    const done = openPicture(png(), "a.png", ctx());
+    await flush();
+    expect(statusText()).toBe("正在识别…");
+    setLanguage("en");
+    refreshPictureText();
+    expect(statusText()).toBe("Reading…");
+    finishRead(read([]));
+    await done;
+    expect(statusText()).toBe("No text found in this picture");
   });
 });

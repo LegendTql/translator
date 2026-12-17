@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { HistoryEntry } from "./api";
 import { dayLabel, filterEntries, groupByDay, timeLabel } from "./history";
+import { setLanguage } from "./i18n";
 
 const at = (y: number, mo: number, d: number, h = 12, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
 const entry = (id: string, created_at: number, source_text = "x", output = "y", starred = false): HistoryEntry => ({
@@ -58,5 +59,17 @@ describe("groupByDay", () => {
   });
   it("gives no groups for no entries", () => {
     expect(groupByDay([], now)).toEqual([]);
+  });
+});
+
+describe("dayLabel in Chinese", () => {
+  afterEach(() => setLanguage("en"));
+  const now = at(2026, 12, 9, 14, 2);
+  it("says 今天 and 昨天, and dates the Chinese way", () => {
+    setLanguage("zh-Hans");
+    expect(dayLabel(at(2026, 12, 9, 0, 0), now)).toBe("今天");
+    expect(dayLabel(at(2026, 12, 8, 23, 59), now)).toBe("昨天");
+    expect(dayLabel(at(2026, 12, 7), now)).toBe("12月7日周一");
+    expect(dayLabel(at(2025, 12, 7), now)).toBe("2025年12月7日周日");
   });
 });

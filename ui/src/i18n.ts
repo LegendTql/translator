@@ -17,7 +17,7 @@ export const asLanguage = (l: string | null | undefined): Language => (l === "zh
 export function setLanguage(l: Language): void {
   language = l;
   // Picks the Chinese glyph forms for CJK text, and tells screen readers the page's language.
-  document.documentElement.lang = l;
+  if (typeof document !== "undefined") document.documentElement.lang = l;
 }
 
 export const currentLanguage = (): Language => language;
@@ -31,6 +31,13 @@ export function t(key: MessageKey, params?: Record<string, string | number>): st
 
 /** True when `key` is in the tables (for keys built from data, such as language codes). */
 export const hasKey = (key: string): key is MessageKey => Object.hasOwn(en, key);
+
+/** A language's name for the menus, by code or tag ("en", "zh-Hans"), in the interface language; `fallback`
+ *  (the backend's English name) for a language the tables don't know. */
+export function languageName(code: string, fallback: string): string {
+  const key = `lang.${code}`;
+  return hasKey(key) ? t(key) : fallback;
+}
 
 /** The attributes `applyStaticText` fills, by the data attribute that names their key. */
 const ATTRIBUTES: [string, string][] = [

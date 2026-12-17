@@ -20,6 +20,7 @@ vi.mock("./api", () => ({
 }));
 import * as api from "./api";
 import { isHistoryOpen, openHistory } from "./history-view";
+import { setLanguage } from "./i18n";
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
@@ -237,5 +238,30 @@ describe("history view", () => {
     await open();
     expect(document.querySelector(".history-panel b, .history-panel img")).toBeNull();
     expect(q(".src").textContent).toBe("<b>hi</b>");
+  });
+});
+
+describe("history view in Chinese", () => {
+  beforeEach(() => setLanguage("zh-Hans"));
+  afterEach(() => setLanguage("en"));
+
+  it("titles, search, day headings, buttons and the no-match line are Chinese", async () => {
+    await open();
+    expect(q(".history-panel h2").textContent).toBe("历史记录");
+    expect(q(".history-panel").getAttribute("aria-label")).toBe("历史记录");
+    expect(search().placeholder).toBe("搜索");
+    expect(search().getAttribute("aria-label")).toBe("搜索历史记录");
+    expect([...document.querySelectorAll(".history-list h3")].map((h) => h.textContent)[0]).toBe("今天");
+    expect(q(".star-filter").textContent).toBe("只看 ★");
+    expect(rows()[0].querySelector(".del")!.getAttribute("aria-label")).toBe("删除");
+    expect(rows()[1].querySelector(".star")!.getAttribute("aria-label")).toBe("取消收藏");
+    type("zzzz-nothing");
+    expect(q(".history-list .empty").textContent).toBe("没有匹配的记录");
+  });
+
+  it("the empty state is Chinese", async () => {
+    vi.mocked(api.listHistory).mockResolvedValue([]);
+    await open();
+    expect(q(".history-list .empty").textContent).toBe("还没有保存的翻译。按 Ctrl+Enter 即可翻译并保存。");
   });
 });

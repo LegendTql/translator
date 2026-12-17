@@ -1,5 +1,6 @@
 // Pure helpers for the History page: filtering and grouping by local calendar day.
 import type { HistoryEntry } from "./api";
+import { currentLanguage, t } from "./i18n";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -15,10 +16,11 @@ const dayStart = (ts: number) => {
 
 export function dayLabel(ts: number, now: number): string {
   const today = new Date(dayStart(now));
-  if (dayStart(ts) === today.getTime()) return "Today";
-  if (dayStart(ts) === new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1).getTime()) return "Yesterday";
+  if (dayStart(ts) === today.getTime()) return t("history.today");
+  if (dayStart(ts) === new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1).getTime()) return t("history.yesterday");
   const d = new Date(ts);
-  return d.toLocaleDateString("en-US", {
+  // "Mon, Dec 7" or "12月7日周一", in the interface language.
+  return d.toLocaleDateString(currentLanguage() === "zh-Hans" ? "zh-CN" : "en-US", {
     weekday: "short", month: "short", day: "numeric",
     ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" as const } : {}),
   });

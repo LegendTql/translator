@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const dto = {
   version: 1,
@@ -51,7 +51,8 @@ vi.mock("./api", () => ({
 }));
 
 import * as api from "./api";
-import { REMOTE_HELP, openSettings, syncClipboardWatch } from "./settings-view";
+import { openSettings, remoteHelp, syncClipboardWatch } from "./settings-view";
+import { setLanguage } from "./i18n";
 import { accentPalette } from "./theme";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -442,7 +443,7 @@ describe("settings panel", () => {
       const box = fieldIn(sec, "Include remote connections").querySelector("input")!;
       expect(box.type).toBe("checkbox");
       expect(box.checked).toBe(false);
-      expect([...sec.querySelectorAll(".help")].at(-1)!.textContent).toBe(REMOTE_HELP);
+      expect([...sec.querySelectorAll(".help")].at(-1)!.textContent).toBe(remoteHelp());
       box.checked = true;
       box.dispatchEvent(new Event("change"));
       save();
@@ -501,5 +502,31 @@ describe("settings panel", () => {
       esc();
       await closed;
     });
+  });
+});
+
+describe("settings panel in Chinese", () => {
+  beforeEach(() => setLanguage("zh-Hans"));
+  afterEach(() => setLanguage("en"));
+
+  it("section titles, labels, buttons and help are Chinese", async () => {
+    const closed = openSettings();
+    await tick();
+    const sheet = document.body.querySelector(".settings-panel")!;
+    expect(sheet.getAttribute("aria-label")).toBe("设置");
+    expect(sheet.querySelector("h2")!.textContent).toBe("设置");
+    const titles = [...sheet.querySelectorAll("section > h3")].map((h) => h.textContent);
+    expect(titles).toEqual(["外观", "语言对规则", "备用语言", "引擎", "网络", "剪贴板", "图片", "行为"]);
+    expect([...sheet.querySelectorAll(":scope > .actions button")].map((b) => b.textContent)).toEqual(["取消", "保存"]);
+    expect(fieldIn(section("外观"), "颜色模式")).toBeTruthy();
+    expect([...section("外观").querySelectorAll(".toggle button")].map((b) => b.textContent)).toEqual(["跟随系统", "浅色", "深色", "上下", "左右"]);
+    expect(section("外观").querySelector<HTMLInputElement>(".swatch")!.title).toBe("蓝色");
+    expect(fieldIn(section("引擎"), "Claude API 密钥")).toBeTruthy();
+    // Language names in the rule and fallback menus follow the interface language.
+    const ruleMenus = [...section("语言对规则").querySelectorAll("select")];
+    expect([...ruleMenus[0].options].map((o) => o.textContent)).toEqual(["英语", "中文"]);
+    expect([...ruleMenus[1].options].map((o) => o.textContent)).toEqual(["英语（美国）", "简体中文"]);
+    esc();
+    await closed;
   });
 });

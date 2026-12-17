@@ -2,6 +2,7 @@
 import * as api from "./api";
 import type { HistoryEntry } from "./api";
 import { filterEntries, groupByDay, searchKey, timeLabel } from "./history";
+import { t } from "./i18n";
 
 /** Rows show only the start of an entry: CSS clamps the rest anyway, and entries can be 40k characters. */
 const PREVIEW_CHARS = 300;
@@ -30,7 +31,7 @@ function pictureIcon(): SVGSVGElement {
   const svg = document.createElementNS(SVG, "svg");
   for (const [k, v] of Object.entries({
     class: "from-picture", width: "12", height: "12", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2",
-    "stroke-linecap": "round", "stroke-linejoin": "round", role: "img", "aria-label": "From a picture",
+    "stroke-linecap": "round", "stroke-linejoin": "round", role: "img", "aria-label": t("history.fromPicture"),
   })) svg.setAttribute(k, v);
   const rect = document.createElementNS(SVG, "rect");
   for (const [k, v] of Object.entries({ x: "3", y: "4", width: "18", height: "16", rx: "2" })) rect.setAttribute(k, v);
@@ -71,16 +72,16 @@ function show(all: HistoryEntry[], opts: HistoryOptions): Promise<void> {
     // Ids with a star or delete request in flight: a second press for the same id is ignored.
     const pending = new Set<string>();
 
-    const searchBox = h("input", { type: "search", className: "search", placeholder: "Search", autocomplete: "off", spellcheck: false });
-    searchBox.setAttribute("aria-label", "Search history");
-    const starFilter = h("button", { type: "button", className: "star-filter", textContent: "★ only" });
+    const searchBox = h("input", { type: "search", className: "search", placeholder: t("history.search"), autocomplete: "off", spellcheck: false });
+    searchBox.setAttribute("aria-label", t("history.searchLabel"));
+    const starFilter = h("button", { type: "button", className: "star-filter", textContent: t("history.starredOnly") });
     starFilter.setAttribute("aria-pressed", "false");
     const error = h("div", { className: "error", role: "alert", hidden: true });
-    const list = h("div", { className: "history-list", role: "listbox", ariaLabel: "History" });
+    const list = h("div", { className: "history-list", role: "listbox", ariaLabel: t("history.title") });
     const panel = h(
       "div",
-      { className: "history-panel sheet", role: "dialog", ariaModal: "true", ariaLabel: "History" },
-      h("h2", { textContent: "History" }),
+      { className: "history-panel sheet", role: "dialog", ariaModal: "true", ariaLabel: t("history.title") },
+      h("h2", { textContent: t("history.title") }),
       h("div", { className: "history-tools" }, searchBox, starFilter),
       list,
       error,
@@ -135,7 +136,7 @@ function show(all: HistoryEntry[], opts: HistoryOptions): Promise<void> {
       if (!visible.some((e) => e.id === selected)) selected = visible[0]?.id ?? null;
       list.replaceChildren();
       if (visible.length === 0) {
-        list.append(h("p", { className: "empty", textContent: all.length === 0 ? "No saved translations yet. Press Ctrl+Enter to translate and save." : "No matches" }));
+        list.append(h("p", { className: "empty", textContent: all.length === 0 ? t("history.empty") : t("history.noMatches") }));
         return;
       }
       for (const g of groupByDay(visible, Date.now())) {
@@ -147,13 +148,13 @@ function show(all: HistoryEntry[], opts: HistoryOptions): Promise<void> {
 
     function row(e: HistoryEntry): HTMLElement {
       const star = h("button", { type: "button", className: "star icon", textContent: e.starred ? "★" : "☆" });
-      star.setAttribute("aria-label", e.starred ? "Unstar" : "Star");
+      star.setAttribute("aria-label", t(e.starred ? "history.unstar" : "history.star"));
       star.addEventListener("click", (ev) => {
         ev.stopPropagation();
         void toggleStar(e);
       });
       const del = h("button", { type: "button", className: "del icon", textContent: "×" });
-      del.setAttribute("aria-label", "Delete");
+      del.setAttribute("aria-label", t("history.delete"));
       del.addEventListener("click", (ev) => {
         ev.stopPropagation();
         void remove(e);
@@ -171,7 +172,7 @@ function show(all: HistoryEntry[], opts: HistoryOptions): Promise<void> {
       return r;
     }
 
-    const failed = (err: unknown) => showError(`Couldn't update history: ${err}`);
+    const failed = (err: unknown) => showError(t("history.updateFailed", { error: String(err) }));
     const keepFocus = () => (list.contains(document.activeElement) ? selected : null);
 
     async function toggleStar(e: HistoryEntry): Promise<void> {

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { initial, statusText, update, type Effect, type Event, type SourceChoice, type State } from "./state";
+import { afterEach, describe, expect, it } from "vitest";
+import { setLanguage } from "./i18n";
+import { initial, noEngineText, statusText, update, type Effect, type Event, type SourceChoice, type State } from "./state";
 
 const names = {
   lang: (c: string) => ({ en: "English", zh: "Chinese" })[c] ?? c,
@@ -620,5 +621,21 @@ describe("state", () => {
       expect(saves(fx1)).toEqual([]);
       expect(saves(finishReq(s1)[1])).toEqual([]);
     });
+  });
+});
+
+describe("state in Chinese", () => {
+  afterEach(() => setLanguage("en"));
+  const names = { lang: (c: string) => ({ en: "英语", zh: "中文" })[c] ?? c, target: (t: string) => ({ "zh-Hans": "简体中文", "en-US": "英语（美国）" })[t] ?? t };
+
+  it("status text is Chinese", () => {
+    setLanguage("zh-Hans");
+    const detected = run(base(), input("hello"), { type: "detected", detection: det("en", ["en", "zh"]) }, resolved("zh-Hans"))[0];
+    expect(statusText(detected, names)).toBe("识别为英语 → 简体中文");
+    const manual = run(detected, { type: "cycleSource" }, resolved("en-US", "hello", ZH))[0];
+    expect(statusText(manual, names)).toBe("中文（手动）→ 英语（美国）");
+    const unknown = run(base(), input("???"), { type: "detected", detection: det(null) }, resolved("en-US", "???", { kind: "auto" }))[0];
+    expect(statusText(unknown, names)).toBe("未识别语言 → 英语（美国）");
+    expect(noEngineText()).toBe("在设置（Ctrl+,）中配置一个引擎即可开始翻译。");
   });
 });

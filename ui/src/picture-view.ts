@@ -6,11 +6,16 @@ import {
   AI_MAX_EDGE, LINE_HEIGHT, MAX_PICTURE_BYTES, MIN_FONT_PX, OCR_MAX_EDGE,
   backgroundColor, boundsForAngle, fitText, fromAiBox, pictureFileName, readingText, scaleToEdge, textColor, toPictureSpace,
 } from "./picture-layout";
-import { NO_ENGINE, type SourceChoice } from "./state";
+import { t } from "./i18n";
+import { noEngineText, type SourceChoice } from "./state";
 import { showToast } from "./toast";
 
-const TOO_BIG = "This picture is over 20 MB.";
-const NOT_A_PICTURE = "This file isn't a picture the app can open.";
+/** A line of the view's own text, kept as a function so a language switch can put it into words again. */
+type Text = string | (() => string);
+const words = (text: Text): string => (typeof text === "string" ? text : text());
+
+const tooBig = () => t("picture.tooBig");
+const notAPicture = () => t("picture.notAPicture");
 const TYPES = ["image/png", "image/jpeg", "image/bmp", "image/gif", "image/webp"];
 const EXTENSIONS = /\.(png|jpe?g|bmp|gif|webp)$/i;
 const FONT = '"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif';
@@ -114,13 +119,13 @@ export async function openPicture(blob: Blob, name: string | null, ctx: PictureC
   v.note.hidden = true;
   setError("");
   ctx.changed?.();
-  if (!accepted(blob, name)) return fail(my, NOT_A_PICTURE);
-  if (blob.size > MAX_PICTURE_BYTES) return fail(my, TOO_BIG);
+  if (!accepted(blob, name)) return fail(my, notAPicture);
+  if (blob.size > MAX_PICTURE_BYTES) return fail(my, tooBig);
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(blob);
   } catch {
-    return fail(my, NOT_A_PICTURE);
+    return fail(my, notAPicture);
   }
   if (my !== seq) return bitmap.close();
   Object.assign(p, { bitmap, w: bitmap.width, h: bitmap.height });
@@ -186,7 +191,7 @@ async function readWithWindows(my: number): Promise<void> {
   const p = pic!;
   p.phase = "reading";
   setError("");
-  setStatus("Reading…");
+  setStatus(() => t("picture.reading"));
   try {
     const scaled = scaleToEdge(p.w, p.h, OCR_MAX_EDGE);
     const read = await api.readPicture(await encode(p, scaled, "image/png"));
@@ -209,8 +214,8 @@ async function translateParagraphs(my: number): Promise<void> {
   p.phase = "translating";
   p.translations = null;
   setError("");
-  setStatus("Translating…");
-  if (!p.engine) return fail(my, NO_ENGINE);
+  setStatus(() => t("picture.translating"));
+  if (!p.engine) return fail(my, noEngineText);
   const source: SourceChoice = p.source === "auto" ? { kind: "auto" } : { kind: "lang", lang: p.source };
   try {
     const target = p.targetManual && p.target ? p.target : await api.resolve(source);
@@ -244,7 +249,7 @@ async function readWithAi(my: number): Promise<void> {
     p.phase = "reading";
     p.translations = null;
     setError("");
-    setStatus("Reading…");
+    setStatus(() => t("picture.reading"));
     try {
       const scaled = scaleToEdge(p.w, p.h, AI_MAX_EDGE);
       const result = await api.aiPicture(await encode(p, scaled, "image/jpeg", 0.9), key);
@@ -287,16 +292,17 @@ function finish(p: Picture, translations: (string | null)[]): void {
   p.translations = translations.map((t) => (t !== null && t.trim() !== "" ? t : null));
   p.phase = "done";
   p.painted = layout(p);
+  const engine = p.aiShown?.name ?? "";
   setStatus(
     p.paragraphs.length === 0
-      ? "No text found in this picture"
-      : p.mode === "ai" ? `Read and translated by ${p.aiShown?.name ?? ""} · Settings › Pictures` : "",
+      ? () => t("picture.noText")
+      : p.mode === "ai" ? () => t("picture.readByAi", { engine }) : "",
   );
   setError("");
   paintScreen();
 }
 
-function fail(my: number, message: string, offerWindows = false): void {
+function fail(my: number, message: Text, offerWindows = false): void {
   if (my !== seq || !pic) return;
   pic.phase = "error";
   // The original picture, not an older translation, goes with the error.
@@ -327,7 +333,7 @@ async function encode(p: Picture, size: { w: number; h: number }, type: string, 
 }
 
 const toBlob = (c: HTMLCanvasElement, type: string, quality?: number) =>
-  new Promise<Blob>((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error("Couldn't encode the picture."))), type, quality));
+  new Promise<Blob>((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error(t("picture.encodeFailed")))), type, quality));
 
 const fontAt = (px: number) => `${px}px ${FONT}`;
 
@@ -428,9 +434,9 @@ async function copyImage(): Promise<void> {
   try {
     const png = await fullSizePng(p);
     await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
-    showToast("Image copied");
+    showToast(t("picture.imageCopied"));
   } catch (err) {
-    showToast(`Couldn't copy the image: ${String(err)}`);
+    showToast(t("picture.copyImageFailed", { error: String(err) }));
   }
 }
 
@@ -439,9 +445,9 @@ async function savePicture(): Promise<void> {
   if (!ready(p)) return;
   try {
     const png = new Uint8Array(await (await fullSizePng(p)).arrayBuffer());
-    if (await api.savePicture(png, pictureFileName(p.name))) showToast("Picture saved");
+    if (await api.savePicture(png, pictureFileName(p.name))) showToast(t("picture.saved"));
   } catch (err) {
-    showToast(`Couldn't save the picture: ${String(err)}`);
+    showToast(t("picture.saveFailed", { error: String(err) }));
   }
 }
 
@@ -450,23 +456,37 @@ async function copyText(): Promise<void> {
   if (!ready(p) || !p.translations) return;
   try {
     await api.copyMarkdown(readingText(p.paragraphs, p.translations).output);
-    showToast("Text copied");
+    showToast(t("picture.textCopied"));
   } catch (err) {
-    showToast(`Couldn't copy the text: ${String(err)}`);
+    showToast(t("picture.copyTextFailed", { error: String(err) }));
   }
 }
 
+let statusText: Text = "";
+let errorText: Text = "";
+
 /** Every phase change sets the status, so the buttons follow the phase here too. */
-function setStatus(text: string): void {
-  view().status.textContent = text;
+function setStatus(text: Text): void {
+  statusText = text;
+  view().status.textContent = words(text);
   syncButtons();
 }
 
-function setError(message: string, offerWindows = false): void {
+function setError(message: Text, offerWindows = false): void {
+  errorText = message;
   const v = view();
-  v.error.textContent = message;
-  v.error.hidden = message === "";
+  v.error.textContent = words(message);
+  v.error.hidden = v.error.textContent === "";
   v.fallback.hidden = !offerWindows;
+}
+
+/** The interface language changed: the open picture's status and error lines are put into words again (the
+ *  rest of the view is index.html's, see `applyStaticText`). An error from the backend stays as it came. */
+export function refreshPictureText(): void {
+  if (!pic) return;
+  const v = view();
+  v.status.textContent = words(statusText);
+  v.error.textContent = words(errorText);
 }
 
 function show(open: boolean): void {

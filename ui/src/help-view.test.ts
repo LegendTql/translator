@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { HELP_ROWS, isHelpOpen, openHelp } from "./help-view";
+import { helpRows, isHelpOpen, openHelp } from "./help-view";
+import { setLanguage } from "./i18n";
 
 const esc = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 
@@ -42,7 +43,7 @@ describe("help page", () => {
       ["Delete", "Remove it"],
       ["Ctrl+Alt+T", "Turn clipboard translation on or off (works in any app)"],
     ]);
-    expect(HELP_ROWS.map((g) => g.title)).toEqual(titles.slice(0, 5));
+    expect(helpRows().map((g) => g.title)).toEqual(titles.slice(0, 5));
   });
 
   it("takes focus when it opens", () => {
@@ -63,5 +64,22 @@ describe("help page", () => {
     await done;
     expect(isHelpOpen()).toBe(false);
     expect(document.querySelector(".help-panel")).toBeNull();
+  });
+});
+
+describe("help page in Chinese", () => {
+  afterEach(() => setLanguage("en"));
+
+  it("the heading, groups and rows are Chinese; key names stay", () => {
+    setLanguage("zh-Hans");
+    void openHelp({ clipboardShortcut: "" });
+    const panel = document.querySelector(".help-panel")!;
+    expect(panel.getAttribute("aria-label")).toBe("帮助");
+    expect(panel.querySelector("h2")!.textContent).toBe("帮助");
+    expect([...panel.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["翻译", "译文", "图片", "页面", "历史记录页面", "全局"]);
+    const rows = [...panel.querySelectorAll("tr")].map((tr) => [...tr.children].map((c) => c.textContent));
+    expect(rows[0]).toEqual(["Ctrl+Enter", "立即翻译并保存到历史记录"]);
+    expect(rows[11]).toEqual(["按住 Space", "显示原图"]);
+    expect(rows.at(-1)).toEqual(["无", "开启或关闭剪贴板翻译（在任何应用中都可用）"]);
   });
 });

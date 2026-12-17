@@ -8,13 +8,13 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as api from "./api";
 import { acceptClip } from "./clipboard";
 import { attachJump, type Jump } from "./jump";
-import { applyStaticText, asLanguage, setLanguage, t } from "./i18n";
+import { applyStaticText, asLanguage, hasKey, setLanguage, t } from "./i18n";
 import { copyPayloads, renderMarkdown } from "./render";
 import { isHelpOpen, openHelp } from "./help-view";
 import { isHistoryOpen, openHistory } from "./history-view";
 import { closePicture, holdOriginal, isPictureOpen, onSelectionChanged, openPicture, pictureTarget, savePictureToHistory } from "./picture-view";
 import { isSettingsOpen, openSettings, syncClipboardWatch } from "./settings-view";
-import { NO_ENGINE, initial, statusText, update, type Effect, type Event, type State } from "./state";
+import { initial, noEngineText, statusText, update, type Effect, type Event, type State } from "./state";
 import { applyLayout, revealWithTheme } from "./theme";
 import { showToast } from "./toast";
 
@@ -87,7 +87,7 @@ function run(fx: Effect): void {
       return;
     case "translate": {
       const error = (message: string) => dispatch({ type: "translation", seq: fx.seq, update: { kind: "error", message } });
-      if (!fx.engine) return error(NO_ENGINE);
+      if (!fx.engine) return error(noEngineText());
       api.translate(fx.seq, fx.engine, fx.text, fx.source, fx.target).catch((err) => error(String(err)));
       return;
     }
@@ -105,8 +105,8 @@ function run(fx: Effect): void {
       return;
     case "saveHistory":
       api.saveHistory(fx.entry).then(
-        () => showToast("Saved to history"),
-        (err) => showToast(`Couldn't save to history: ${String(err)}`),
+        () => showToast(t("main.savedToHistory")),
+        (err) => showToast(t("main.saveHistoryFailed", { error: String(err) })),
       );
       return;
   }
@@ -127,14 +127,14 @@ function badgeText(): string {
   const target = short(langs.targets.find((t) => t.tag === state.target)?.base ?? state.target.split("-")[0]);
   const manual = state.sourceManual && state.source?.kind === "lang" ? state.source.lang : null;
   const from = manual ?? state.detection?.top;
-  return `${from ? short(from) : "?"} → ${target}${manual ? " · manual" : ""}`;
+  return `${from ? short(from) : "?"} → ${target}${manual ? t("main.manual") : ""}`;
 }
 
 /** The muted line next to the badge: how the source was found. Hidden when narrow. */
 function hintText(status: string): string {
   if (status === "") return "";
   const parts: string[] = [];
-  if (!state.sourceManual) parts.push(state.detection?.top ? "auto-detected" : "not recognized");
+  if (!state.sourceManual) parts.push(t(state.detection?.top ? "main.autoDetected" : "main.notRecognized"));
   return parts.join(" · ");
 }
 
@@ -186,7 +186,7 @@ function renderOutput(): void {
   lastPaint = performance.now();
   el.output.classList.toggle("placeholder", !state.engine);
   if (!state.engine) {
-    el.output.textContent = NO_ENGINE;
+    el.output.textContent = noEngineText();
   } else if (state.view === "markdown") {
     const pre = document.createElement("pre");
     pre.className = "raw";
@@ -310,15 +310,17 @@ function setClipMarker(on: boolean, shortcut = clipShortcut): void {
   clipOn = on;
   clipShortcut = shortcut;
   el.clipWatch.setAttribute("aria-pressed", String(on));
-  el.clipWatch.textContent = on ? "● Clipboard on" : "Clipboard off";
-  el.clipWatch.title = `Translate copied text: ${on ? "on" : "off"}${shortcut ? ` (${shortcut})` : ""}`;
+  el.clipWatch.textContent = t(on ? "clip.on" : "clip.off");
+  el.clipWatch.title = shortcut
+    ? t(on ? "clip.titleOnShortcut" : "clip.titleOffShortcut", { shortcut })
+    : t(on ? "clip.titleOn" : "clip.titleOff");
 }
 
 // A failed toggle shows briefly on the marker's title (the error never contains clipboard text).
 let clipErrorTimer: ReturnType<typeof setTimeout> | undefined;
 function flashClipError(err: unknown): void {
   console.error("clipboard toggle failed:", err);
-  el.clipWatch.title = `Couldn't toggle clipboard translation: ${String(err)}`;
+  el.clipWatch.title = t("clip.toggleFailed", { error: String(err) });
   clearTimeout(clipErrorTimer);
   clipErrorTimer = setTimeout(() => setClipMarker(clipOn), 3000);
 }
@@ -374,13 +376,14 @@ async function copyOutput(button: HTMLButtonElement, formatted: boolean, output:
   }
 }
 
-// The original label is stored once, so a second copy within 1 s doesn't restore "Copied".
+// The label comes back from the button's data-i18n key, so a second copy within 1 s doesn't restore "Copied"
+// and a language switch meanwhile restores the new language's label.
 const copiedTimers = new Map<HTMLButtonElement, ReturnType<typeof setTimeout>>();
 function flashCopied(button: HTMLButtonElement): void {
-  button.dataset.label ??= button.textContent ?? "";
   clearTimeout(copiedTimers.get(button));
-  button.textContent = "Copied";
-  copiedTimers.set(button, setTimeout(() => (button.textContent = button.dataset.label ?? ""), 1000));
+  button.textContent = t("main.copied");
+  const label = button.dataset.i18n ?? "";
+  copiedTimers.set(button, setTimeout(() => (button.textContent = hasKey(label) ? t(label) : ""), 1000));
 }
 
 // A closed page gives focus back to the picture when one is open, else to the input.
@@ -664,7 +667,7 @@ async function start(): Promise<void> {
   await api.onClipboardWatch(({ on }) => {
     setClipMarker(on);
     syncClipboardWatch(on);
-    showToast(`Clipboard translation: ${on ? "on" : "off"}`);
+    showToast(t(on ? "clip.toastOn" : "clip.toastOff"));
   });
   const [settingsDto, languages, engines] = await Promise.all([saved, api.listLanguages(), api.listEngines()]);
   langs = languages;

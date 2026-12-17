@@ -2,6 +2,7 @@
 import { shortcutFromKey } from "./shortcut";
 import * as api from "./api";
 import type { OpenAiProfile, Rule, Settings } from "./api";
+import { languageName, t, type MessageKey } from "./i18n";
 import { ACCENT_PRESETS, FONT_SIZE_MAX, FONT_SIZE_MIN, applyTheme, clampFontSize, isSafeFontName, type Theme } from "./theme";
 
 /** The editable part of Settings; everything else (version, last_engine) comes from the base. */
@@ -29,7 +30,7 @@ export function clampDebounce(v: number): number {
 
 /** Options for the picture AI engine select: none, Claude, then every profile (saved or not). */
 export function pictureEngineChoices(profiles: OpenAiProfile[]): [string, string][] {
-  return [["", "None"], ["claude", "Claude"], ...profiles.map((p): [string, string] => [`openai:${p.id}`, p.name.trim() || "(unnamed profile)"])];
+  return [["", t("settings.aiEngineNone")], ["claude", "Claude"], ...profiles.map((p): [string, string] => [`openai:${p.id}`, p.name.trim() || t("settings.unnamedProfile")])];
 }
 
 /** Options for the default-engine select: built-in engines plus every profile (saved or not). */
@@ -40,7 +41,7 @@ export function defaultEngineChoices(
 ): { options: [string, string][]; value: string } {
   const options: [string, string][] = [
     ...engines.filter((e) => !e.id.startsWith("openai:")).map((e): [string, string] => [e.id, e.name]),
-    ...profiles.map((p): [string, string] => [`openai:${p.id}`, p.name.trim() || "(unnamed profile)"]),
+    ...profiles.map((p): [string, string] => [`openai:${p.id}`, p.name.trim() || t("settings.unnamedProfile")]),
   ];
   return { options, value: options.some(([id]) => id === current) ? current : "google-free" };
 }
@@ -77,11 +78,16 @@ export function fontChoices(families: string[], current: string, defaultLabel: s
   return [["", defaultLabel], ...[...missing, ...safe].map((f): [string, string] => [f, f])];
 }
 
-export const keyFieldPlaceholder = (hasKey: boolean): string => (hasKey ? "•••• set" : "");
+export const keyFieldPlaceholder = (hasKey: boolean): string => (hasKey ? t("settings.keySet") : "");
 
 /** Help line under Settings › Clipboard › Include remote connections. */
-export const REMOTE_HELP =
-  "Also translate text copied on another computer through a remote connection (Remote Desktop marks it as private). Text a password manager hides from clipboard apps is still ignored.";
+export const remoteHelp = (): string => t("settings.remoteHelp");
+
+/** Accent preset names (theme.ts) as message keys. */
+const ACCENT_NAMES: Record<string, MessageKey> = {
+  Blue: "accent.blue", Violet: "accent.violet", Green: "accent.green", Orange: "accent.orange", Pink: "accent.pink", Slate: "accent.slate",
+};
+const accentName = (name: string): string => (ACCENT_NAMES[name] ? t(ACCENT_NAMES[name]) : name);
 
 export interface SettingsOptions {
   /** Called after settings were saved or a key changed, so the main window can refresh its engines. */
@@ -124,6 +130,12 @@ const button = (label: string, onClick: () => void, className = "") => {
   b.addEventListener("click", onClick);
   return b;
 };
+/** An icon button's name for screen readers and its tooltip. */
+const labelled = (b: HTMLButtonElement, label: string) => {
+  b.title = label;
+  b.setAttribute("aria-label", label);
+  return b;
+};
 
 interface KeyRow { id: string; has: boolean; input: HTMLInputElement }
 const keyRow = (id: string, has: boolean): KeyRow => ({
@@ -152,8 +164,8 @@ export async function openSettings(opts: SettingsOptions = {}): Promise<void> {
 function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInfo[], fonts: Promise<string[]>, opts: SettingsOptions): Promise<void> {
   return new Promise((resolve) => {
     const sources = langs.sources.map((s) => s.code);
-    const sourceOpts = langs.sources.map((s): [string, string] => [s.code, s.name]);
-    const targetOpts = langs.targets.map((t): [string, string] => [t.tag, t.name]);
+    const sourceOpts = langs.sources.map((s): [string, string] => [s.code, languageName(s.code, s.name)]);
+    const targetOpts = langs.targets.map((l): [string, string] => [l.tag, languageName(l.tag, l.name)]);
     const original = dto.openai_profiles.map((p) => p.id);
 
     const rows: SettingsRows = {
@@ -200,7 +212,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     defaultSelect.addEventListener("change", () => (rows.default_engine = defaultSelect.value));
     const rulesBox = h("div", { className: "rules" });
     const profilesBox = h("div", { className: "profiles" });
-    const addRuleBtn = button("Add rule", () => {
+    const addRuleBtn = button(t("settings.addRule"), () => {
       rows.rules = addRule(rows.rules, sources, rows.fallback_target);
       drawRules();
     });
@@ -218,9 +230,9 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
             select(sourceOpts, r.source, (v) => (r.source = v)),
             h("span", { textContent: "→" }),
             select(targetOpts, r.target, (v) => (r.target = v)),
-            button("↑", () => move(i, -1), "icon"),
-            button("↓", () => move(i, 1), "icon"),
-            button("Remove", () => {
+            labelled(button("↑", () => move(i, -1), "icon"), t("settings.moveUp")),
+            labelled(button("↓", () => move(i, 1), "icon"), t("settings.moveDown")),
+            button(t("settings.remove"), () => {
               rows.rules.splice(i, 1);
               drawRules();
             }),
@@ -232,7 +244,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
 
     const removeKeyLink = (k: KeyRow, redraw?: () => void) =>
       k.has
-        ? button("Remove key", async () => {
+        ? button(t("settings.removeKey"), async () => {
             try {
               await api.setApiKey(k.id, null);
               k.has = false;
@@ -264,11 +276,11 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
           const link = removeKeyLink(k, drawProfiles);
           if (link) keyWrap.append(link);
           return h("div", { className: "profile" },
-            field("Name", text(p.name, (v) => ((p.name = v), drawEngineChoices()))),
-            field("Base URL", text(p.base_url, (v) => (p.base_url = v))),
-            field("Model", text(p.model, (v) => (p.model = v))),
-            field("API key (optional)", keyWrap),
-            button("Remove profile", () => {
+            field(t("settings.profileName"), text(p.name, (v) => ((p.name = v), drawEngineChoices()))),
+            field(t("settings.profileBaseUrl"), text(p.base_url, (v) => (p.base_url = v))),
+            field(t("settings.profileModel"), text(p.model, (v) => (p.model = v))),
+            field(t("settings.profileKey"), keyWrap),
+            button(t("settings.removeProfile"), () => {
               rows.openai_profiles.splice(i, 1);
               drawProfiles();
               drawEngineChoices();
@@ -279,7 +291,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     }
 
     // Pictures: who reads the text; the AI engine counts only in AI mode.
-    const readerSelect = select([["windows", "Windows (free, on this PC)"], ["ai", "AI"]], rows.picture_reader, (v) => {
+    const readerSelect = select([["windows", t("settings.readerWindows")], ["ai", t("settings.readerAi")]], rows.picture_reader, (v) => {
       rows.picture_reader = v;
       aiEngineSelect.disabled = v !== "ai";
     });
@@ -304,7 +316,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     drawEngineChoices();
 
     const proxy = text(rows.proxy_url ?? "", (v) => (rows.proxy_url = v));
-    Object.assign(proxy, { placeholder: "e.g. http://127.0.0.1:7890", autocomplete: "off", spellcheck: false });
+    Object.assign(proxy, { placeholder: t("settings.proxyPlaceholder"), autocomplete: "off", spellcheck: false });
 
     const debounce = h("input", { type: "number", min: "200", max: "5000", step: "100", value: String(rows.debounce_ms) });
     debounce.addEventListener("input", () => (rows.debounce_ms = Number(debounce.value)));
@@ -334,7 +346,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       previous = rows.clipboard_shortcut;
       recorded = false;
       shortcut.value = "";
-      shortcut.placeholder = "Press a shortcut…";
+      shortcut.placeholder = t("settings.shortcutPlaceholder");
     });
     shortcut.addEventListener("blur", () => {
       if (!recorded) setShortcut(previous);
@@ -366,8 +378,8 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     // ---- Appearance: every change previews on the whole window at once ----
     const preview = () => applyTheme(themeOf(rows));
 
-    const modes: [Theme["theme_mode"], string][] = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
-    const modeGroup = h("div", { className: "toggle", role: "group", ariaLabel: "Colour mode" });
+    const modes: [Theme["theme_mode"], string][] = [["system", t("settings.modeSystem")], ["light", t("settings.modeLight")], ["dark", t("settings.modeDark")]];
+    const modeGroup = h("div", { className: "toggle", role: "group", ariaLabel: t("settings.colourMode") });
     const modeButtons = modes.map(([value, label]) =>
       button(label, () => {
         rows.theme_mode = value;
@@ -379,8 +391,8 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     const drawMode = () => modeButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(modes[i][0] === rows.theme_mode)));
     drawMode();
 
-    const layouts: [Theme["layout"], string][] = [["stacked", "Stacked"], ["side", "Side by side"]];
-    const layoutGroup = h("div", { className: "toggle", role: "group", ariaLabel: "Layout" });
+    const layouts: [Theme["layout"], string][] = [["stacked", t("settings.layoutStacked")], ["side", t("settings.layoutSide")]];
+    const layoutGroup = h("div", { className: "toggle", role: "group", ariaLabel: t("settings.layout") });
     const layoutButtons = layouts.map(([value, label]) =>
       button(label, () => {
         rows.layout = value;
@@ -392,11 +404,11 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     const drawLayout = () => layoutButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(layouts[i][0] === rows.layout)));
     drawLayout();
 
-    const custom = h("input", { type: "color", className: "custom-accent", title: "Custom colour" });
-    custom.setAttribute("aria-label", "Custom accent colour");
+    const custom = h("input", { type: "color", className: "custom-accent", title: t("settings.customColour") });
+    custom.setAttribute("aria-label", t("settings.customAccent"));
     const swatches = ACCENT_PRESETS.map((p) => {
-      const r = h("input", { type: "radio", name: "accent", value: p.hex, className: "swatch", title: p.name });
-      r.setAttribute("aria-label", p.name);
+      const r = h("input", { type: "radio", name: "accent", value: p.hex, className: "swatch", title: accentName(p.name) });
+      r.setAttribute("aria-label", accentName(p.name));
       r.style.setProperty("--swatch", p.hex);
       r.addEventListener("change", () => {
         if (!r.checked) return;
@@ -416,7 +428,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       custom.value = /^#[0-9a-f]{6}$/i.test(rows.accent) ? rows.accent.toLowerCase() : "#0a64d6";
     }
     drawAccent();
-    const accentRow = h("div", { className: "accent-row" }, h("div", { className: "swatches", role: "radiogroup", ariaLabel: "Accent" }, ...swatches), custom);
+    const accentRow = h("div", { className: "accent-row" }, h("div", { className: "swatches", role: "radiogroup", ariaLabel: t("settings.accent") }, ...swatches), custom);
 
     const fontSelect = (key: "ui_font" | "code_font", defaultLabel: string) => {
       const s = h("select");
@@ -435,7 +447,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
 
     const sizeValue = h("output", { textContent: String(rows.font_size) });
     const size = h("input", { type: "range", min: String(FONT_SIZE_MIN), max: String(FONT_SIZE_MAX), step: "1", value: String(rows.font_size) });
-    size.setAttribute("aria-label", "Text size");
+    size.setAttribute("aria-label", t("settings.textSize"));
     size.addEventListener("input", () => {
       rows.font_size = clampFontSize(Number(size.value));
       sizeValue.textContent = String(rows.font_size);
@@ -449,65 +461,65 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       rows.default_engine = value;
     }
 
-    const saveBtn = button("Save", () => void save().catch((err) => showError(String(err))), "primary");
-    const cancelBtn = button("Cancel", () => close());
+    const saveBtn = button(t("settings.save"), () => void save().catch((err) => showError(String(err))), "primary");
+    const cancelBtn = button(t("settings.cancel"), () => close());
     // A sheet: titled sections, each with its rows in an inset group.
     const group = (title: string, ...kids: (Node | string)[]) =>
       h("section", {}, h("h3", { textContent: title }), h("div", { className: "group" }, ...kids));
-    const panel = h("div", { className: "settings-panel sheet", role: "dialog", ariaModal: "true", ariaLabel: "Settings" },
-      h("h2", { textContent: "Settings" }),
-      group("Appearance",
-        h("div", { className: "field" }, h("span", { textContent: "Colour mode" }), h("div", {}, modeGroup)),
-        h("div", { className: "field" }, h("span", { textContent: "Layout" }), h("div", {}, layoutGroup)),
-        h("div", { className: "field" }, h("span", { textContent: "Accent" }), accentRow),
-        field("Interface font", fontSelect("ui_font", "Default (Inter)")),
-        field("Code font", fontSelect("code_font", "Default (JetBrains Mono)")),
-        field("Text size", h("div", { className: "range" }, size, sizeValue)),
+    const panel = h("div", { className: "settings-panel sheet", role: "dialog", ariaModal: "true", ariaLabel: t("settings.title") },
+      h("h2", { textContent: t("settings.title") }),
+      group(t("settings.appearance"),
+        h("div", { className: "field" }, h("span", { textContent: t("settings.colourMode") }), h("div", {}, modeGroup)),
+        h("div", { className: "field" }, h("span", { textContent: t("settings.layout") }), h("div", {}, layoutGroup)),
+        h("div", { className: "field" }, h("span", { textContent: t("settings.accent") }), accentRow),
+        field(t("settings.uiFont"), fontSelect("ui_font", t("settings.uiFontDefault"))),
+        field(t("settings.codeFont"), fontSelect("code_font", t("settings.codeFontDefault"))),
+        field(t("settings.textSize"), h("div", { className: "range" }, size, sizeValue)),
       ),
-      group("Pair rules", rulesBox, h("div", { className: "row end" }, addRuleBtn)),
-      group("Fallbacks",
-        h("p", { className: "help", textContent: "Used when there is no rule or the language isn't recognized. The second one is used when the text is already in the first one's language." }),
-        field("First", select(targetOpts, rows.fallback_target, (v) => (rows.fallback_target = v))),
-        field("Second", select(targetOpts, rows.fallback_target_alt, (v) => (rows.fallback_target_alt = v))),
+      group(t("settings.rules"), rulesBox, h("div", { className: "row end" }, addRuleBtn)),
+      group(t("settings.fallbacks"),
+        h("p", { className: "help", textContent: t("settings.fallbacksHelp") }),
+        field(t("settings.first"), select(targetOpts, rows.fallback_target, (v) => (rows.fallback_target = v))),
+        field(t("settings.second"), select(targetOpts, rows.fallback_target_alt, (v) => (rows.fallback_target_alt = v))),
       ),
-      group("Engines",
-        keyField("Claude API key", keys.claude),
-        field("Claude model", text(rows.claude_model, (v) => (rows.claude_model = v))),
-        keyField("DeepSeek API key", keys.deepseek),
-        field("DeepSeek model", text(rows.deepseek_model, (v) => (rows.deepseek_model = v))),
-        keyField("Google Cloud API key", keys.google),
-        keyField("DeepL API key", keys.deepl),
-        h("h4", { textContent: "OpenAI-compatible profiles" }),
+      group(t("settings.engines"),
+        keyField(t("settings.apiKey", { engine: "Claude" }), keys.claude),
+        field(t("settings.model", { engine: "Claude" }), text(rows.claude_model, (v) => (rows.claude_model = v))),
+        keyField(t("settings.apiKey", { engine: "DeepSeek" }), keys.deepseek),
+        field(t("settings.model", { engine: "DeepSeek" }), text(rows.deepseek_model, (v) => (rows.deepseek_model = v))),
+        keyField(t("settings.apiKey", { engine: "Google Cloud" }), keys.google),
+        keyField(t("settings.apiKey", { engine: "DeepL" }), keys.deepl),
+        h("h4", { textContent: t("settings.profiles") }),
         profilesBox,
         h("div", { className: "row end" },
-          button("Add profile", () => {
+          button(t("settings.addProfile"), () => {
             rows.openai_profiles.push({ id: crypto.randomUUID(), name: "", base_url: "", model: "" });
             drawProfiles();
             drawEngineChoices();
           }),
         ),
       ),
-      group("Network",
-        field("Proxy (optional)", proxy),
-        h("p", { className: "help", textContent: "Leave empty to use Windows' proxy settings" }),
+      group(t("settings.network"),
+        field(t("settings.proxy"), proxy),
+        h("p", { className: "help", textContent: t("settings.proxyHelp") }),
       ),
-      group("Clipboard",
-        field("Translate copied text", watch),
-        field("Shortcut", shortcut),
-        h("p", { className: "help", textContent: "Click and press a combination. Backspace removes it. Works from any app." }),
+      group(t("settings.clipboard"),
+        field(t("settings.clipboardWatch"), watch),
+        field(t("settings.shortcut"), shortcut),
+        h("p", { className: "help", textContent: t("settings.shortcutHelp") }),
         ...(dto.shortcut_error ? [h("p", { className: "help error", role: "alert", textContent: dto.shortcut_error })] : []),
-        field("Include remote connections", remote),
-        h("p", { className: "help", textContent: REMOTE_HELP }),
+        field(t("settings.remote"), remote),
+        h("p", { className: "help", textContent: remoteHelp() }),
       ),
-      group("Pictures",
-        field("Read text with", readerSelect),
-        field("AI engine", aiEngineSelect),
-        h("p", { className: "help", textContent: "AI mode sends the picture to the AI engine. Windows mode keeps it on this PC; only the text it reads is sent for translation." }),
+      group(t("settings.pictures"),
+        field(t("settings.reader"), readerSelect),
+        field(t("settings.aiEngine"), aiEngineSelect),
+        h("p", { className: "help", textContent: t("settings.picturesHelp") }),
       ),
-      group("Behavior",
-        field("Debounce (ms)", debounce),
-        field("Default engine", defaultSelect),
-        field("Copy result automatically", autoCopy),
+      group(t("settings.behavior"),
+        field(t("settings.debounce"), debounce),
+        field(t("settings.defaultEngine"), defaultSelect),
+        field(t("settings.autoCopy"), autoCopy),
       ),
       error,
       h("div", { className: "actions" }, cancelBtn, saveBtn),
@@ -565,18 +577,18 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
           for (const id of original) if (!rows.openai_profiles.some((p) => p.id === id)) jobs.push([`openai:${id}`, null]);
           for (const [id, key] of jobs) await api.setApiKey(id, key);
         } catch (err) {
-          failure = `Settings saved, but a key could not be updated: ${String(err)}`;
+          failure = t("settings.keyFailed", { error: String(err) });
         }
         try {
           await opts.onSaved?.();
         } catch (err) {
-          failure ||= `Settings saved, but the main window could not refresh: ${String(err)}`;
+          failure ||= t("settings.refreshFailed", { error: String(err) });
         }
         try {
           // onSaved may have changed last_engine; a retry must not overwrite it with a stale value.
           base = await api.getSettings();
         } catch (err) {
-          failure ||= `Settings saved, but they could not be reloaded: ${String(err)}`;
+          failure ||= t("settings.reloadFailed", { error: String(err) });
         }
         if (failure) {
           showError(failure);

@@ -1,52 +1,61 @@
 // Help page: an in-window overlay like History (see history-view.ts); all text via textContent.
-export const HELP_ROWS: { title: string; rows: [string, string][] }[] = [
+import { t, type MessageKey } from "./i18n";
+
+/** Key names stay as they are in every language; the rest is a message key. */
+const ROWS: { title: MessageKey; rows: [string | MessageKey, MessageKey][] }[] = [
   {
-    title: "Translating",
+    title: "help.translating",
     rows: [
-      ["Ctrl+Enter", "Translate now and save to history"],
-      ["Ctrl+L", "Clear the input (Ctrl+Z brings it back)"],
-      ["Ctrl+D", "Switch the source language"],
-      ["Ctrl+E", "Next engine"],
+      ["Ctrl+Enter", "help.translateNow"],
+      ["Ctrl+L", "help.clearInput"],
+      ["Ctrl+D", "help.switchSource"],
+      ["Ctrl+E", "help.nextEngine"],
     ],
   },
   {
-    title: "Output",
+    title: "help.output",
     rows: [
-      ["Ctrl+M", "Rendered or Markdown view"],
-      ["Ctrl+Shift+C", "Copy as Markdown"],
-      ["Ctrl+Alt+C", "Copy formatted"],
-      ["Click a sentence", "Highlight the matching sentence"],
-      ["Esc", "Clear the highlight"],
+      ["Ctrl+M", "help.toggleView"],
+      ["Ctrl+Shift+C", "help.copyMarkdown"],
+      ["Ctrl+Alt+C", "help.copyFormatted"],
+      ["help.clickSentence", "help.highlight"],
+      ["Esc", "help.clearHighlight"],
     ],
   },
   {
-    title: "Pictures",
+    title: "help.pictures",
     rows: [
-      ["Ctrl+O", "Open a picture"],
-      ["Ctrl+V", "Paste a picture (when the clipboard has no text)"],
-      ["Space (hold)", "Show the original picture"],
-      ["Esc", "Close the picture"],
+      ["Ctrl+O", "help.openPicture"],
+      ["Ctrl+V", "help.pastePicture"],
+      ["help.holdSpace", "help.showOriginal"],
+      ["Esc", "help.closePicture"],
     ],
   },
   {
-    title: "Pages",
+    title: "help.pages",
     rows: [
-      ["Ctrl+H", "History"],
-      ["F1", "Help"],
-      ["Ctrl+,", "Settings"],
-      ["Esc", "Close the page"],
+      ["Ctrl+H", "help.history"],
+      ["F1", "help.help"],
+      ["Ctrl+,", "help.settings"],
+      ["Esc", "help.closePage"],
     ],
   },
   {
-    title: "History page",
+    title: "help.historyPage",
     rows: [
-      ["↑ / ↓", "Select an entry"],
-      ["Enter", "Open it"],
-      ["Ctrl+S", "Star or unstar"],
-      ["Delete", "Remove it"],
+      ["↑ / ↓", "help.selectEntry"],
+      ["Enter", "help.openEntry"],
+      ["Ctrl+S", "help.star"],
+      ["Delete", "help.remove"],
     ],
   },
 ];
+
+const keysText = (k: string): string => (k.startsWith("help.") ? t(k as MessageKey) : k);
+
+/** The fixed groups of shortcuts, in the interface language. */
+export const helpRows = (): { title: string; rows: [string, string][] }[] =>
+  ROWS.map((g) => ({ title: t(g.title), rows: g.rows.map(([keys, action]): [string, string] => [keysText(keys), t(action)]) }));
 
 export interface HelpOptions {
   /** The global clipboard shortcut as saved; empty means none. */
@@ -83,16 +92,16 @@ export function openHelp(opts: HelpOptions): Promise<void> {
   open = true;
   return new Promise((resolve) => {
     const groups = [
-      ...HELP_ROWS,
+      ...helpRows(),
       {
-        title: "Global",
-        rows: [[opts.clipboardShortcut || "none", "Turn clipboard translation on or off (works in any app)"] as [string, string]],
+        title: t("help.global"),
+        rows: [[opts.clipboardShortcut || t("help.none"), t("help.clipboardToggle")] as [string, string]],
       },
     ];
     const panel = h(
       "div",
-      { className: "help-panel sheet", role: "dialog", ariaModal: "true", ariaLabel: "Help", tabIndex: -1 },
-      h("h2", { textContent: "Help" }),
+      { className: "help-panel sheet", role: "dialog", ariaModal: "true", ariaLabel: t("help.title"), tabIndex: -1 },
+      h("h2", { textContent: t("help.title") }),
       ...groups.flatMap((g) => [h("h3", { textContent: g.title }), table(g.rows)]),
     );
     const overlay = h("div", { className: "overlay" }, panel);
