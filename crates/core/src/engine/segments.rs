@@ -3,9 +3,9 @@
 //! Only the inline content of each leaf block (paragraph, heading, list item text, table
 //! cell) is sent, as HTML; block syntax and code blocks never leave the source. Everything
 //! that must survive untouched (inline code, link destinations, images, inline HTML,
-//! autolinks, bare URLs, backslash escapes, entities) is a numbered [`Keep`] restored from
-//! the source text, so an engine that returns the HTML unchanged reproduces the input
-//! byte-for-byte.
+//! autolinks, bare URLs, backslash escapes, entities, LaTeX formulas) is a numbered [`Keep`]
+//! restored from the source text, so an engine that returns the HTML unchanged reproduces the
+//! input byte-for-byte.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -16,6 +16,7 @@ use pulldown_cmark::{BrokenLink, CowStr, Event, LinkType, Parser, Tag, TagEnd};
 use regex::Regex;
 use scraper::{ElementRef, Html, Node, Selector};
 
+use crate::math::{self, MathSpan};
 use crate::md::{self, InlineRun};
 
 /// An opaque inline item (or delimiter) restored verbatim from the source.
@@ -38,7 +39,8 @@ pub struct Segment {
 /// Segments for every inline run of `md`, in source order.
 pub fn to_segments(md: &str) -> Vec<Segment> {
     let labels = reference_labels(md);
-    md::inline_runs(md)
+    // Runs come from the masked text, so a multi-line formula is never split into blocks.
+    md::inline_runs(&mask_math(md, &math::math_spans(md)))
         .into_iter()
         .map(|run| {
             let (source, line_prefixes) = split_line_prefixes(&md[run.range.clone()]);
@@ -103,6 +105,19 @@ fn split_line_prefixes(slice: &str) -> (String, Vec<String>) {
     (source, prefixes)
 }
 
+/// `src` with each formula replaced by `$x…x$` of the same byte length, so the parser sees one
+/// plain word there: no emphasis, link, line break or block can start or end inside a formula.
+fn mask_math(src: &str, spans: &[MathSpan]) -> String {
+    let mut bytes = src.as_bytes().to_vec();
+    for span in spans {
+        bytes[span.range.clone()].fill(b'x');
+        bytes[span.range.start] = b'$';
+        bytes[span.range.end - 1] = b'$';
+    }
+    // Formulas start and end at ASCII delimiters, so only whole characters were replaced.
+    String::from_utf8(bytes).unwrap_or_else(|_| src.to_string())
+}
+
 /// Normalized labels of the document's link reference definitions, so `[text][ref]` in a run
 /// parsed on its own is still recognized as a link.
 fn reference_labels(md: &str) -> HashSet<String> {
@@ -132,12 +147,14 @@ enum Frame {
 
 /// Walks the parsed run with offsets. Source text between structural events is a text region
 /// (emitted from the source itself, so nothing the parser decoded is lost); structural events
-/// become tags or keeps.
+/// become tags or keeps. The run is parsed with its formulas masked, so each formula lies
+/// inside one text region.
 struct Builder<'a> {
     src: &'a str,
     html: String,
     keeps: Vec<Keep>,
     cursor: usize,
+    math: Vec<MathSpan>,
 }
 
 fn build_html(src: &str, labels: &HashSet<String>) -> (String, Vec<Keep>) {
@@ -146,8 +163,10 @@ fn build_html(src: &str, labels: &HashSet<String>) -> (String, Vec<Keep>) {
             .contains(&normalize_label(&link.reference))
             .then(|| (CowStr::from(""), CowStr::from("")))
     };
-    let parser = Parser::new_with_broken_link_callback(src, md::options(), Some(known));
-    let mut b = Builder { src, html: String::new(), keeps: Vec::new(), cursor: 0 };
+    let math = math::math_spans(src);
+    let masked = mask_math(src, &math);
+    let parser = Parser::new_with_broken_link_callback(&masked, md::options(), Some(known));
+    let mut b = Builder { src, html: String::new(), keeps: Vec::new(), cursor: 0, math };
     let mut stack: Vec<Frame> = Vec::new();
     let mut opaque_depth = 0usize;
     let mut last_end = 0usize;
@@ -268,14 +287,26 @@ impl Builder<'_> {
         self.cursor = r.end;
     }
 
-    /// Emits the source text region from the cursor to `end`: bare URLs, escapes and entities
-    /// as keep spans, everything else as escaped text.
+    /// Emits the source text region from the cursor to `end`: formulas, bare URLs, escapes and
+    /// entities as keep spans, everything else as escaped text.
     fn text_until(&mut self, end: usize) {
         if end <= self.cursor {
             return;
         }
-        let text = &self.src[self.cursor..end];
+        let (src, start) = (self.src, self.cursor);
         self.cursor = end;
+        let inside: Vec<_> = self.math.iter().filter(|m| m.range.start >= start && m.range.end <= end).cloned().collect();
+        let mut last = start;
+        for m in inside {
+            self.text(&src[last..m.range.start]);
+            self.keep_span(&src[m.range.clone()]);
+            last = m.range.end;
+        }
+        self.text(&src[last..end]);
+    }
+
+    /// Text without formulas: bare URLs, escapes and entities as keep spans.
+    fn text(&mut self, text: &str) {
         let mut last = 0;
         for url in md::bare_urls(text) {
             self.plain(&text[last..url.start]);
