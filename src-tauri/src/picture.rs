@@ -10,8 +10,8 @@ use tauri::http::HeaderMap;
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
-use translator_core::engine::list::SPLIT_FAILED;
 use translator_core::engine::vision::{AiPicture, PictureTargets, VisionApi, VisionEngine};
+use translator_core::i18n::Msg;
 use translator_core::picture::needs_translation;
 use translator_core::{
     resolve_target, supported_sources, Detector, EngineError, EngineId, SecretStore, Settings, SourceChoice,
@@ -30,8 +30,6 @@ const MAX_READ_BYTES: usize = 4096 * 4096 * 4 + MIB;
 const MAX_AI_BYTES: usize = 1568 * 1568 * 4 + MIB;
 /// `picture_save`: the translated picture at its full size, from the app's own canvas.
 const MAX_SAVE_BYTES: usize = 512 * MIB;
-const TOO_LARGE: &str = "The picture is too large to send.";
-const NO_AI_ENGINE: &str = "Choose an AI engine for pictures in Settings › Pictures.";
 const DEFAULT_FILE_NAME: &str = "translated.png";
 
 /// Reads a PNG's text with the reader built into Windows; rects are in the PNG's pixels.
@@ -86,7 +84,7 @@ pub async fn picture_save(window: WebviewWindow, request: Request<'_>) -> Result
             return Ok(false);
         };
         let path = path.into_path().map_err(|e| e.to_string())?;
-        std::fs::write(path, &png).map_err(|e| format!("Couldn't save the picture: {e}"))?;
+        std::fs::write(path, &png).map_err(|e| Msg::PictureSaveFailed.fill(&[("error", &e.to_string())]))?;
         Ok(true)
     })
     .await
@@ -100,9 +98,9 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
 /// The picture in a raw-body command, at most `max` bytes.
 fn picture_bytes(body: &InvokeBody, max: usize) -> Result<&[u8], String> {
     match body {
-        InvokeBody::Raw(bytes) if bytes.len() > max => Err(TOO_LARGE.into()),
+        InvokeBody::Raw(bytes) if bytes.len() > max => Err(Msg::PictureTooLarge.text().into()),
         InvokeBody::Raw(bytes) => Ok(bytes),
-        InvokeBody::Json(_) => Err("The picture must be sent as bytes".into()),
+        InvokeBody::Json(_) => Err(Msg::PictureNotBytes.text().into()),
     }
 }
 
@@ -114,8 +112,8 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 fn fixed_target(headers: &HeaderMap) -> Result<Option<TargetLang>, String> {
     match header(headers, "x-target") {
         Some("auto") => Ok(None),
-        Some(tag) => TargetLang::parse(tag).map(Some).ok_or_else(|| format!("unknown target language: {tag}")),
-        None => Err("The target language is missing".into()),
+        Some(tag) => TargetLang::parse(tag).map(Some).ok_or_else(|| Msg::UnknownTarget.fill(&[("tag", tag)])),
+        None => Err(Msg::TargetMissing.text().into()),
     }
 }
 
@@ -161,7 +159,7 @@ async fn translate_paragraphs(
         engine.translate_list(items, source, target).await.map_err(user_message)?
     };
     if translations.len() != count {
-        let reason = "the translations did not match the picture's paragraphs".to_string();
+        let reason = Msg::TranslationsMismatch.text().to_string();
         return Err(EngineError::Api(engine.display_name(), reason).to_string());
     }
     let mut translations = translations.into_iter();
@@ -172,10 +170,11 @@ async fn translate_paragraphs(
 }
 
 /// An error's message. A message that is already a whole sentence for the user (it names the engine,
-/// or it is the one about keeping paragraphs apart) is shown as it is, not as "<engine> error: <message>".
+/// or it is the one about keeping paragraphs apart) is shown as it is, not as "<engine> error: <message>"
+/// (in Chinese "<engine> 出错：<message>"). Either language's sentence is recognised.
 fn user_message(e: EngineError) -> String {
     match e {
-        EngineError::Api(name, msg) if msg.starts_with(name.as_str()) || msg == SPLIT_FAILED => msg,
+        EngineError::Api(name, msg) if msg.starts_with(name.as_str()) || Msg::SplitFailed.is(&msg) => msg,
         e => e.to_string(),
     }
 }
@@ -193,7 +192,8 @@ fn vision_engine(
     secrets: &dyn SecretStore,
     client_for: &dyn Fn(&str) -> Result<reqwest::Client, String>,
 ) -> Result<VisionEngine, String> {
-    let id = s.picture_ai_engine.as_deref().ok_or(NO_AI_ENGINE)?;
+    let no_engine = || Msg::NoPictureAiEngine.text().to_string();
+    let id = s.picture_ai_engine.as_deref().ok_or_else(no_engine)?;
     match id.parse::<EngineId>()? {
         EngineId::Claude => Ok(VisionEngine {
             api: VisionApi::Anthropic,
@@ -204,7 +204,7 @@ fn vision_engine(
             client: client_for(CLAUDE_BASE_URL)?,
         }),
         EngineId::OpenAi(pid) => {
-            let p = s.openai_profiles.iter().find(|p| p.id == pid).ok_or(NO_AI_ENGINE)?;
+            let p = s.openai_profiles.iter().find(|p| p.id == pid).ok_or_else(no_engine)?;
             Ok(VisionEngine {
                 api: VisionApi::OpenAi,
                 name: p.name.clone(),
@@ -214,7 +214,7 @@ fn vision_engine(
                 client: client_for(&p.base_url)?,
             })
         }
-        _ => Err(NO_AI_ENGINE.into()),
+        _ => Err(no_engine()),
     }
 }
 
@@ -228,6 +228,7 @@ fn picture_targets(s: &Settings, fixed: Option<TargetLang>) -> PictureTargets {
 mod tests {
     use super::*;
     use std::sync::Mutex;
+    use translator_core::i18n::UiLang;
     use tauri::http::HeaderValue;
     use translator_core::{http_client, ChunkStream, MemorySecrets, OpenAiProfile, SourceLang, TranslateRequest};
 
@@ -310,7 +311,7 @@ mod tests {
     fn each_command_has_its_own_size_limit() {
         for max in [MAX_READ_BYTES, MAX_AI_BYTES] {
             assert_eq!(picture_bytes(&InvokeBody::Raw(vec![0; max]), max).unwrap().len(), max);
-            assert_eq!(picture_bytes(&InvokeBody::Raw(vec![0; max + 1]), max).unwrap_err(), TOO_LARGE);
+            assert_eq!(picture_bytes(&InvokeBody::Raw(vec![0; max + 1]), max).unwrap_err(), "The picture is too large to send.");
         }
         // A 4096-px picture as uncompressed RGBA still fits the read limit.
         assert!(picture_bytes(&InvokeBody::Raw(vec![0; 4096 * 4096 * 4]), MAX_READ_BYTES).is_ok());
@@ -324,11 +325,15 @@ mod tests {
     fn whole_sentences_are_shown_without_the_engine_prefix() {
         let rejected = "Claude can't read pictures with this model. Choose a model that accepts images.";
         assert_eq!(user_message(EngineError::Api("Claude".into(), rejected.into())), rejected);
-        assert_eq!(user_message(EngineError::Api("DeepL".into(), SPLIT_FAILED.into())), SPLIT_FAILED);
-        assert_eq!(
-            SPLIT_FAILED,
-            "Couldn't keep the picture's paragraphs apart in the translation. Try again or use another engine."
-        );
+        let split_failed = "Couldn't keep the picture's paragraphs apart in the translation. Try again or use another engine.";
+        assert_eq!(Msg::SplitFailed.text_in(UiLang::En), split_failed);
+        assert_eq!(user_message(EngineError::Api("DeepL".into(), split_failed.into())), split_failed);
+        // The same sentences in Chinese (the language they were made in when the setting changes
+        // while a picture is being translated) are shown whole too.
+        let split_zh = Msg::SplitFailed.text_in(UiLang::ZhHans);
+        assert_eq!(user_message(EngineError::Api("DeepL".into(), split_zh.into())), split_zh);
+        let rejected_zh = Msg::NoImageModel.fill_in(UiLang::ZhHans, &[("engine", "Claude")]);
+        assert_eq!(user_message(EngineError::Api("Claude".into(), rejected_zh.clone())), rejected_zh);
         // Other errors keep their usual text.
         assert_eq!(user_message(EngineError::Api("Claude".into(), "the reply was cut off".into())), "Claude error: the reply was cut off");
         assert_eq!(user_message(EngineError::MissingKey("Claude".into())), "No API key set for Claude — open Settings");

@@ -10,6 +10,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use translator_core::engine::Route;
+use translator_core::i18n::{self, Msg, UiLang};
 use translator_core::run::{run_translation, Update};
 use translator_core::settings::is_valid_font_name;
 use translator_core::{
@@ -18,7 +19,7 @@ use translator_core::{
     History, HistoryEntry, NewEntry, SecretStore, Settings, SourceChoice, TargetLang, TranslateRequest, Translator,
 };
 
-use crate::clipboard::{self, Hotkeys};
+use crate::clipboard::{self, Hotkeys, ShortcutError};
 
 pub(crate) const CLAUDE_BASE_URL: &str = "https://api.anthropic.com";
 const GOOGLE_BASE_URL: &str = "https://translation.googleapis.com";
@@ -40,7 +41,7 @@ pub struct AppState {
     /// Copies Remote Desktop brings over are translated too (`Settings::clipboard_remote`).
     pub(crate) remote_copies: Arc<AtomicBool>,
     /// Why the clipboard shortcut is not registered, shown in Settings; `None` when it is (or is empty).
-    pub(crate) shortcut_error: Mutex<Option<String>>,
+    pub(crate) shortcut_error: Mutex<Option<ShortcutError>>,
     pub(crate) history_path: PathBuf,
     pub(crate) history: Mutex<History>,
 }
@@ -90,6 +91,36 @@ impl AppState {
     }
 }
 
+/// True when the Windows interface language is Chinese (any `zh-*`).
+#[cfg(windows)]
+fn windows_ui_is_chinese() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetUserDefaultUILanguage() -> u16;
+    }
+    const LANG_CHINESE: u16 = 0x04;
+    // SAFETY: takes no arguments and only returns the user's interface language id.
+    let id = unsafe { GetUserDefaultUILanguage() };
+    // The low 10 bits are the primary language.
+    id & 0x3ff == LANG_CHINESE
+}
+
+/// Off Windows (dev builds) the interface is English unless chosen otherwise.
+#[cfg(not(windows))]
+fn windows_ui_is_chinese() -> bool {
+    false
+}
+
+/// The interface language `s` asks for, with "Follow Windows" resolved.
+pub(crate) fn ui_lang_for(s: &Settings) -> UiLang {
+    i18n::resolve(&s.ui_language, windows_ui_is_chinese())
+}
+
+/// Makes Rust messages use the interface language in `s`: at startup and after every save.
+pub(crate) fn apply_ui_language(s: &Settings) {
+    i18n::set_ui_lang(ui_lang_for(s));
+}
+
 #[derive(Serialize)]
 pub struct SettingsDto {
     #[serde(flatten)]
@@ -97,6 +128,8 @@ pub struct SettingsDto {
     keys_set: HashMap<String, bool>,
     /// Not part of `Settings`, so it never reaches `settings.json`.
     shortcut_error: Option<String>,
+    /// `ui_language` with "Follow Windows" resolved: `"en"` or `"zh-Hans"`. Not saved either.
+    ui_language_resolved: &'static str,
 }
 
 #[derive(Serialize)]
@@ -137,7 +170,7 @@ struct TranslationEvent {
 /// google, deepl.
 fn engine_entries(s: &Settings) -> Vec<(String, String, bool)> {
     let mut out = vec![
-        (EngineId::GoogleFree.to_string(), "Google Translate (free)".to_string(), false),
+        (EngineId::GoogleFree.to_string(), Msg::GoogleFreeName.text().to_string(), false),
         (EngineId::Claude.to_string(), "Claude".to_string(), true),
     ];
     out.push((EngineId::DeepSeek.to_string(), "DeepSeek".to_string(), true));
@@ -185,7 +218,7 @@ pub(crate) fn build_engine(
                 .openai_profiles
                 .iter()
                 .find(|p| p.id == pid)
-                .ok_or_else(|| format!("unknown engine id: {engine}"))?;
+                .ok_or_else(|| Msg::UnknownEngine.fill(&[("id", engine)]))?;
             Arc::new(OpenAiEngine {
                 name: p.name.clone(),
                 base_url: p.base_url.clone(),
@@ -235,13 +268,17 @@ fn settings_dto(state: &AppState) -> SettingsDto {
             (id, set)
         })
         .collect();
-    let shortcut_error = state.shortcut_error.lock().unwrap().clone();
-    SettingsDto { settings, keys_set, shortcut_error }
+    let shortcut_error = state.shortcut_error.lock().unwrap().as_ref().map(ToString::to_string);
+    let ui_language_resolved = ui_lang_for(&settings).tag();
+    SettingsDto { settings, keys_set, shortcut_error, ui_language_resolved }
 }
 
+/// On success the interface language of later Rust messages follows the saved settings.
 #[tauri::command]
 pub fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings) -> Result<(), String> {
-    save_with_shortcut(app.global_shortcut(), &state, settings)
+    save_with_shortcut(app.global_shortcut(), &state, settings)?;
+    apply_ui_language(&state.settings.lock().unwrap());
+    Ok(())
 }
 
 /// `apply_settings`, moving the clipboard shortcut first when it changed, or registering it again
@@ -260,7 +297,7 @@ fn save_with_shortcut(keys: &dyn Hotkeys, state: &AppState, settings: Settings) 
         Ok(k) => k,
         // An unchanged shortcut that still fails is not a reason to refuse every other setting.
         Err(e) if unchanged => return keep_error_and_apply(state, settings, e),
-        Err(e) => return Err(e),
+        Err(e) => return Err(e.to_string()),
     };
     // Only a registered old shortcut is moved, and put back on failure. A hand-edited file may
     // hold one that never parsed, and startup may have failed to register it.
@@ -269,7 +306,7 @@ fn save_with_shortcut(keys: &dyn Hotkeys, state: &AppState, settings: Settings) 
         if unchanged {
             return keep_error_and_apply(state, settings, e);
         }
-        return Err(e);
+        return Err(e.to_string());
     }
     if let Err(e) = apply_settings(state, settings) {
         if let Err(back) = clipboard::swap_shortcut(keys, new_key, old_key, &old) {
@@ -282,7 +319,7 @@ fn save_with_shortcut(keys: &dyn Hotkeys, state: &AppState, settings: Settings) 
 }
 
 /// Saves while the unchanged shortcut is still not registered; Settings keeps showing why.
-fn keep_error_and_apply(state: &AppState, settings: Settings, error: String) -> Result<(), String> {
+fn keep_error_and_apply(state: &AppState, settings: Settings, error: ShortcutError) -> Result<(), String> {
     apply_settings(state, settings)?;
     *state.shortcut_error.lock().unwrap() = Some(error);
     Ok(())
@@ -488,7 +525,7 @@ fn save_history_entry(state: &AppState, entry: NewEntry) -> Result<HistoryEntry,
 
 fn star_history_entry(state: &AppState, id: &str, starred: bool) -> Result<(), String> {
     change_history(state, |h| {
-        if h.set_starred(id, starred) { Ok(()) } else { Err("That history entry no longer exists".into()) }
+        if h.set_starred(id, starred) { Ok(()) } else { Err(Msg::HistoryEntryGone.text().into()) }
     })
 }
 
@@ -698,13 +735,29 @@ mod tests {
         assert_eq!(json["clipboard_shortcut"], "Ctrl+Alt+T");
 
         let msg = "Can't use Ctrl+Alt+T: another app may already use it";
-        *state.shortcut_error.lock().unwrap() = Some(msg.into());
+        *state.shortcut_error.lock().unwrap() = Some(ShortcutError::Taken("Ctrl+Alt+T".into()));
         let dto = settings_dto(&state);
         assert_eq!(serde_json::to_value(&dto).unwrap()["shortcut_error"], msg);
         // The UI saves what it got back; the error is not a setting.
         apply_settings(&state, dto.settings).unwrap();
         let saved = std::fs::read_to_string(dir.join("settings.json")).unwrap();
         assert!(!saved.contains("shortcut_error"), "{saved}");
+        assert!(!saved.contains("ui_language_resolved"), "{saved}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_carry_the_resolved_interface_language() {
+        let (dir, state) = temp_state("ui-language");
+        for (setting, resolved) in [("en", "en"), ("zh-Hans", "zh-Hans")] {
+            state.settings.lock().unwrap().ui_language = setting.into();
+            let json = serde_json::to_value(settings_dto(&state)).unwrap();
+            assert_eq!(json["ui_language"], setting);
+            assert_eq!(json["ui_language_resolved"], resolved);
+        }
+        state.settings.lock().unwrap().ui_language = "system".into();
+        let follow = if windows_ui_is_chinese() { "zh-Hans" } else { "en" };
+        assert_eq!(serde_json::to_value(settings_dto(&state)).unwrap()["ui_language_resolved"], follow);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -737,7 +790,7 @@ mod tests {
     #[test]
     fn a_changed_shortcut_is_moved_saved_and_clears_the_error() {
         let (dir, state) = temp_state("swap");
-        *state.shortcut_error.lock().unwrap() = Some("old error".into());
+        *state.shortcut_error.lock().unwrap() = Some(ShortcutError::Taken("Ctrl+Alt+T".into()));
         let keys = FakeKeys::holding(&["Ctrl+Alt+T"]);
         save_with_shortcut(&keys, &state, with_shortcut("Ctrl+Shift+T")).unwrap();
         assert!(keys.has("Ctrl+Shift+T") && !keys.has("Ctrl+Alt+T"));
@@ -753,12 +806,12 @@ mod tests {
     #[test]
     fn saving_retries_a_shortcut_that_failed_at_startup() {
         let (dir, state) = temp_state("retry");
-        let msg = "Can't use Ctrl+Alt+T: another app may already use it";
-        *state.shortcut_error.lock().unwrap() = Some(msg.into());
+        let error = ShortcutError::Taken("Ctrl+Alt+T".into());
+        *state.shortcut_error.lock().unwrap() = Some(error.clone());
         // Still taken: the save goes through, the error is kept and the shortcut stays unregistered.
         let taken = FakeKeys::default().taking("Ctrl+Alt+T");
         save_with_shortcut(&taken, &state, Settings::default()).unwrap();
-        assert_eq!(state.shortcut_error.lock().unwrap().as_deref(), Some(msg));
+        assert_eq!(*state.shortcut_error.lock().unwrap(), Some(error));
         assert!(taken.registered.borrow().is_empty());
         assert!(dir.join("settings.json").exists());
         // The other app let it go: the same shortcut registers, the save goes through.
@@ -774,11 +827,14 @@ mod tests {
     fn an_unchanged_shortcut_that_does_not_parse_does_not_block_other_settings() {
         let (dir, state) = temp_state("unparsable");
         state.settings.lock().unwrap().clipboard_shortcut = "Ctrl+Nope".into();
-        *state.shortcut_error.lock().unwrap() = Some("old".into());
+        *state.shortcut_error.lock().unwrap() = Some(ShortcutError::Invalid("Ctrl+Nope".into()));
         let keys = FakeKeys::default();
         let s = Settings { debounce_ms: 700, ..with_shortcut("Ctrl+Nope") };
         save_with_shortcut(&keys, &state, s).unwrap();
-        assert_eq!(state.shortcut_error.lock().unwrap().as_deref(), Some("\"Ctrl+Nope\" isn't a valid shortcut"));
+        assert_eq!(
+            state.shortcut_error.lock().unwrap().as_ref().map(ToString::to_string).as_deref(),
+            Some("\"Ctrl+Nope\" isn't a valid shortcut")
+        );
         assert_eq!(translator_core::load_settings(&dir.join("settings.json")).debounce_ms, 700);
         let _ = std::fs::remove_dir_all(&dir);
     }

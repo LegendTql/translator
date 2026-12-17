@@ -1,13 +1,13 @@
 //! Code-block protection: code blocks are swapped for `@@CODE_BLOCK_n@@` placeholders before
 //! translation and restored byte-for-byte from the (streamed) engine output.
 
+use crate::i18n::Msg;
 use crate::md;
 
 const PREFIX: &str = "@@CODE_BLOCK_";
 const SUFFIX: &str = "@@";
 /// Longest digit run held back while waiting for a placeholder's closing `@@`.
 const MAX_DIGITS: usize = 10;
-const MOVED_NOTICE: &str = "A code block was moved to the end";
 
 fn placeholder(n: usize) -> String {
     format!("{PREFIX}{n}{SUFFIX}")
@@ -131,7 +131,7 @@ impl StreamRestorer {
             }
         }
         if self.used.contains(&false) {
-            notices.push(MOVED_NOTICE.to_string());
+            notices.push(Msg::CodeBlockMoved.text().to_string());
         }
         (out, notices)
     }
@@ -151,5 +151,5 @@ pub fn check_inline_code(input_md: &str, output_md: &str) -> Option<String> {
         })
         .map(|span| format!("`{span}`"))
         .collect();
-    (!missing.is_empty()).then(|| format!("Some inline code may have changed: {}", missing.join(", ")))
+    (!missing.is_empty()).then(|| Msg::InlineCodeChanged.fill(&[("code", &missing.join(", "))]))
 }

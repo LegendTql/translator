@@ -2,6 +2,7 @@ pub mod clip;
 pub mod detect;
 pub mod engine;
 pub mod history;
+pub mod i18n;
 pub mod jobs;
 pub mod secrets;
 pub mod lang;

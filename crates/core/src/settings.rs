@@ -1,9 +1,8 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
-
 use crate::engine::redact_proxy;
+use crate::i18n::{Msg, UI_LANGUAGE_SETTINGS};
 use crate::lang::{SourceLang, TargetLang};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -75,6 +74,9 @@ pub struct Settings {
     /// Engine that reads pictures when `picture_reader` is `"ai"`: `claude` or `openai:<profile id>`.
     #[serde(default)]
     pub picture_ai_engine: Option<String>,
+    /// Interface language: `"system"` (follow Windows), `"en"` or `"zh-Hans"`.
+    #[serde(default = "default_ui_language")]
+    pub ui_language: String,
 }
 
 impl std::fmt::Debug for Settings {
@@ -104,6 +106,7 @@ impl std::fmt::Debug for Settings {
             clipboard_remote,
             picture_reader,
             picture_ai_engine,
+            ui_language,
         } = self;
         f.debug_struct("Settings")
             .field("version", version)
@@ -129,45 +132,59 @@ impl std::fmt::Debug for Settings {
             .field("clipboard_remote", clipboard_remote)
             .field("picture_reader", picture_reader)
             .field("picture_ai_engine", picture_ai_engine)
+            .field("ui_language", ui_language)
             .finish()
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Error)]
+/// Messages are in the interface language (see [`crate::i18n`]).
+#[derive(Clone, Debug, PartialEq)]
 pub enum SettingsError {
-    #[error("{0} has more than one rule")]
     DuplicateSource(String),
-    #[error("Rule {0} → {1} translates a language into itself")]
     SelfRule(String, String),
-    #[error("The two fallback targets must be different languages")]
     FallbacksSameLanguage,
-    #[error("Debounce must be between 200 and 5000 ms")]
     DebounceOutOfRange,
-    #[error("OpenAI-compatible profile \"{0}\" needs a name, base URL and model")]
     IncompleteProfile(String),
-    #[error("DeepSeek model can't be empty")]
     EmptyDeepSeekModel,
-    #[error("Proxy must start with http://, https:// or socks5://")]
     InvalidProxy,
-    #[error("Theme must be system, light or dark")]
     InvalidThemeMode,
-    #[error("Accent must be a colour like #0A64D6")]
     InvalidAccent,
-    #[error("Text size must be between 12 and 20")]
     FontSizeOutOfRange,
-    #[error("Layout must be stacked or side")]
     InvalidLayout,
-    #[error("Font name contains characters that aren't allowed")]
     InvalidFontName,
-    #[error("Shortcut must be at most 50 characters with no control characters")]
     InvalidShortcut,
-    #[error("Picture reader must be windows or ai")]
     InvalidPictureReader,
-    #[error("The picture AI engine must be Claude or an OpenAI-compatible profile that exists")]
     InvalidPictureEngine,
-    #[error("Could not write settings: {0}")]
+    InvalidUiLanguage,
     Io(String),
 }
+
+impl std::fmt::Display for SettingsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            SettingsError::DuplicateSource(s) => Msg::DuplicateRule.fill(&[("source", s)]),
+            SettingsError::SelfRule(s, t) => Msg::SelfRule.fill(&[("source", s), ("target", t)]),
+            SettingsError::FallbacksSameLanguage => Msg::FallbacksSameLanguage.text().into(),
+            SettingsError::DebounceOutOfRange => Msg::DebounceOutOfRange.text().into(),
+            SettingsError::IncompleteProfile(name) => Msg::IncompleteProfile.fill(&[("name", name)]),
+            SettingsError::EmptyDeepSeekModel => Msg::EmptyDeepSeekModel.text().into(),
+            SettingsError::InvalidProxy => Msg::InvalidProxy.text().into(),
+            SettingsError::InvalidThemeMode => Msg::InvalidThemeMode.text().into(),
+            SettingsError::InvalidAccent => Msg::InvalidAccent.text().into(),
+            SettingsError::FontSizeOutOfRange => Msg::FontSizeOutOfRange.text().into(),
+            SettingsError::InvalidLayout => Msg::InvalidLayout.text().into(),
+            SettingsError::InvalidFontName => Msg::InvalidFontName.text().into(),
+            SettingsError::InvalidShortcut => Msg::InvalidShortcut.text().into(),
+            SettingsError::InvalidPictureReader => Msg::InvalidPictureReader.text().into(),
+            SettingsError::InvalidPictureEngine => Msg::InvalidPictureEngine.text().into(),
+            SettingsError::InvalidUiLanguage => Msg::InvalidUiLanguage.text().into(),
+            SettingsError::Io(e) => Msg::SettingsWriteFailed.fill(&[("error", e)]),
+        };
+        f.write_str(&text)
+    }
+}
+
+impl std::error::Error for SettingsError {}
 
 const CURRENT_VERSION: u32 = 1;
 
@@ -197,6 +214,10 @@ fn default_clipboard_shortcut() -> String {
 
 fn default_picture_reader() -> String {
     "windows".into()
+}
+
+fn default_ui_language() -> String {
+    "system".into()
 }
 
 fn default_font_size() -> u32 {
@@ -253,6 +274,7 @@ impl Default for Settings {
             clipboard_remote: false,
             picture_reader: default_picture_reader(),
             picture_ai_engine: None,
+            ui_language: default_ui_language(),
         }
     }
 }
@@ -308,6 +330,9 @@ impl Settings {
             if !ok {
                 return Err(SettingsError::InvalidPictureEngine);
             }
+        }
+        if !UI_LANGUAGE_SETTINGS.contains(&self.ui_language.as_str()) {
+            return Err(SettingsError::InvalidUiLanguage);
         }
         for p in &self.openai_profiles {
             if [&p.name, &p.base_url, &p.model].iter().any(|f| f.trim().is_empty()) {

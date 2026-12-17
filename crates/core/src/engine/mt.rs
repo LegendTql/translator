@@ -6,6 +6,7 @@ use html_escape::encode_text;
 use scraper::Html;
 
 use super::segments::{segment_to_markdown, splice, to_segments};
+use crate::i18n::Msg;
 use crate::{SourceChoice, TargetLang};
 use super::{Chunk, ChunkStream, EngineError, SegmentTranslator, TranslateRequest, Translator};
 
@@ -33,7 +34,7 @@ impl<S: SegmentTranslator> Translator for MtTranslator<S> {
                 let n = batch.len();
                 let out = self.0.translate_html(batch, req.source, req.target).await?;
                 if out.len() != n {
-                    return Err(EngineError::Api(self.0.display_name(), "unexpected response".into()));
+                    return Err(EngineError::Api(self.0.display_name(), Msg::UnexpectedResponse.text().into()));
                 }
                 translated.extend(out);
             }
@@ -59,7 +60,7 @@ impl<S: SegmentTranslator> Translator for MtTranslator<S> {
             let n = batch.len();
             let translated = self.0.translate_html(batch, source, target).await?;
             if translated.len() != n {
-                return Err(EngineError::Api(self.0.display_name(), "unexpected response".into()));
+                return Err(EngineError::Api(self.0.display_name(), Msg::UnexpectedResponse.text().into()));
             }
             out.extend(translated.iter().map(|h| html_to_text(h)));
         }
@@ -93,7 +94,7 @@ pub(super) fn texts_at(
     items: Option<&serde_json::Value>,
     field: &str,
 ) -> Result<Vec<String>, EngineError> {
-    let bad = || EngineError::Api(name.to_string(), "unexpected response".into());
+    let bad = || EngineError::Api(name.to_string(), Msg::UnexpectedResponse.text().into());
     items
         .and_then(|v| v.as_array())
         .ok_or_else(bad)?

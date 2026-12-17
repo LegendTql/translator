@@ -9,6 +9,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_global_shortcut::{GlobalShortcut, GlobalShortcutExt, Shortcut};
 use tauri_plugin_notification::NotificationExt;
 
+use translator_core::i18n::Msg;
+
 use crate::commands::AppState;
 
 #[derive(Clone, Serialize)]
@@ -16,17 +18,37 @@ struct WatchEvent {
     on: bool,
 }
 
+/// Why the toggle shortcut can't be used. It is put into words when shown, so Settings shows it in
+/// the interface language of the moment.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ShortcutError {
+    /// Not a shortcut (the text as typed, trimmed).
+    Invalid(String),
+    /// Could not be registered; another app may hold it.
+    Taken(String),
+}
+
+impl std::fmt::Display for ShortcutError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            ShortcutError::Invalid(s) => Msg::ShortcutInvalid.fill(&[("shortcut", s)]),
+            ShortcutError::Taken(s) => Msg::ShortcutTaken.fill(&[("shortcut", s)]),
+        };
+        f.write_str(&text)
+    }
+}
+
 /// The toggle shortcut, trimmed; `Ok(None)` when empty (no shortcut).
-pub fn parse_shortcut(s: &str) -> Result<Option<Shortcut>, String> {
+pub(crate) fn parse_shortcut(s: &str) -> Result<Option<Shortcut>, ShortcutError> {
     let s = s.trim();
     if s.is_empty() {
         return Ok(None);
     }
-    s.parse::<Shortcut>().map(Some).map_err(|_| format!("\"{s}\" isn't a valid shortcut"))
+    s.parse::<Shortcut>().map(Some).map_err(|_| ShortcutError::Invalid(s.to_string()))
 }
 
-fn registration_error(s: &str) -> String {
-    format!("Can't use {}: another app may already use it", s.trim())
+fn registration_error(s: &str) -> ShortcutError {
+    ShortcutError::Taken(s.trim().to_string())
 }
 
 /// The global-shortcut calls the shortcut swap needs; tests use a fake.
@@ -56,7 +78,7 @@ pub(crate) fn swap_shortcut(
     old: Option<Shortcut>,
     new: Option<Shortcut>,
     new_text: &str,
-) -> Result<(), String> {
+) -> Result<(), ShortcutError> {
     let old = old.filter(|&k| keys.is_registered(k));
     if let Some(k) = old {
         if let Err(e) = keys.unregister(k) {
@@ -77,7 +99,7 @@ pub(crate) fn swap_shortcut(
 
 /// Registers the saved shortcut at startup. A failure is returned for Settings to show; it never
 /// stops the app.
-fn register_saved(keys: &dyn Hotkeys, shortcut: &str) -> Option<String> {
+fn register_saved(keys: &dyn Hotkeys, shortcut: &str) -> Option<ShortcutError> {
     match parse_shortcut(shortcut) {
         Ok(Some(k)) => keys.register(k).err().map(|_| registration_error(shortcut)),
         Ok(None) => None,
@@ -110,11 +132,11 @@ pub fn toggle_from_shortcut<R: Runtime>(app: &AppHandle<R>) {
     let body = match set_watch(&state, on) {
         Ok(()) => {
             emit_watch(app, on);
-            if on { "Clipboard translation: on" } else { "Clipboard translation: off" }
+            if on { Msg::ClipboardOn.text() } else { Msg::ClipboardOff.text() }
         }
         Err(e) => {
             eprintln!("failed to save the clipboard setting: {e}");
-            "Couldn't change clipboard translation: settings could not be saved"
+            Msg::ClipboardSaveFailed.text()
         }
     };
     if let Err(e) = app.notification().builder().title("Translator").body(body).show() {
@@ -377,7 +399,8 @@ pub(crate) mod tests {
         assert_eq!(parse_shortcut(" Ctrl+Alt+C ").unwrap(), parse_shortcut("Ctrl+Alt+C").unwrap());
         assert!(matches!(parse_shortcut("  "), Ok(None)));
         assert!(matches!(parse_shortcut(""), Ok(None)));
-        assert_eq!(parse_shortcut("Ctrl+Nope").unwrap_err(), "\"Ctrl+Nope\" isn't a valid shortcut");
+        assert_eq!(parse_shortcut("Ctrl+Nope").unwrap_err().to_string(), "\"Ctrl+Nope\" isn't a valid shortcut");
+        assert_eq!(parse_shortcut(" Ctrl+Nope ").unwrap_err(), ShortcutError::Invalid("Ctrl+Nope".into()));
     }
 
     #[test]
@@ -505,7 +528,7 @@ pub(crate) mod tests {
     fn swap_to_a_taken_shortcut_keeps_the_old_one() {
         let keys = FakeKeys::holding(&["Ctrl+Alt+C"]).taking("Ctrl+Shift+T");
         assert_eq!(
-            swap_shortcut(&keys, Some(key("Ctrl+Alt+C")), Some(key("Ctrl+Shift+T")), " Ctrl+Shift+T ").unwrap_err(),
+            swap_shortcut(&keys, Some(key("Ctrl+Alt+C")), Some(key("Ctrl+Shift+T")), " Ctrl+Shift+T ").unwrap_err().to_string(),
             "Can't use Ctrl+Shift+T: another app may already use it"
         );
         assert!(keys.has("Ctrl+Alt+C"));
@@ -528,10 +551,13 @@ pub(crate) mod tests {
 
         let taken = FakeKeys::default().taking("Ctrl+Alt+C");
         assert_eq!(
-            register_saved(&taken, "Ctrl+Alt+C").as_deref(),
+            register_saved(&taken, "Ctrl+Alt+C").map(|e| e.to_string()).as_deref(),
             Some("Can't use Ctrl+Alt+C: another app may already use it")
         );
-        assert_eq!(register_saved(&taken, "Ctrl+Nope").as_deref(), Some("\"Ctrl+Nope\" isn't a valid shortcut"));
+        assert_eq!(
+            register_saved(&taken, "Ctrl+Nope").map(|e| e.to_string()).as_deref(),
+            Some("\"Ctrl+Nope\" isn't a valid shortcut")
+        );
         assert_eq!(register_saved(&taken, ""), None);
         assert!(taken.registered.borrow().is_empty());
     }

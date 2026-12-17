@@ -39,7 +39,10 @@ fn main() {
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let secrets = keyring_store::platform_secrets(&config_dir)?;
-            app.manage(commands::AppState::new(config_dir, Arc::new(secrets)));
+            let state = commands::AppState::new(config_dir, Arc::new(secrets));
+            // Before anything can produce a message (the shortcut registration below, for one).
+            commands::apply_ui_language(&state.settings.lock().unwrap());
+            app.manage(state);
             clipboard::init(app.handle());
             Ok(())
         })

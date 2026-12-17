@@ -21,7 +21,7 @@ pub fn read(png: &[u8]) -> Result<ReadResult, String> {
 
 #[cfg(not(windows))]
 pub fn read(_png: &[u8]) -> Result<ReadResult, String> {
-    Err("Reading pictures needs Windows".into())
+    Err(translator_core::i18n::Msg::OcrNeedsWindows.text().into())
 }
 
 /// Indexes of the first English tag and the first Chinese (Simplified) tag.
@@ -37,6 +37,7 @@ fn pick_languages<S: AsRef<str>>(tags: &[S]) -> (Option<usize>, Option<usize>) {
 
 #[cfg(windows)]
 mod windows_ocr {
+    use translator_core::i18n::Msg;
     use translator_core::picture::{group_paragraphs, merge_passes, OcrLine, OcrWord, Rect};
     use windows::Globalization::Language;
     use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapDecoder, BitmapPixelFormat, SoftwareBitmap};
@@ -82,7 +83,7 @@ mod windows_ocr {
     }
 
     pub fn read_passes(png: &[u8]) -> Result<Passes, String> {
-        let bitmap = decode(png).map_err(|_| "This file isn't a picture the app can open.".to_string())?;
+        let bitmap = decode(png).map_err(|_| Msg::NotAPicture.text().to_string())?;
         let langs: Vec<Language> = OcrEngine::AvailableRecognizerLanguages().map_err(failed)?.into_iter().collect();
         let tags: Vec<String> = langs
             .iter()
@@ -115,7 +116,7 @@ mod windows_ocr {
 
     /// Windows errors name the failing call, never the picture or its text.
     fn failed(e: windows::core::Error) -> String {
-        format!("Windows couldn't read this picture: {e}")
+        Msg::OcrFailed.fill(&[("error", &e.to_string())])
     }
 
     fn decode(png: &[u8]) -> windows::core::Result<SoftwareBitmap> {

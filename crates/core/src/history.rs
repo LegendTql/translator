@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
+
+use crate::i18n::Msg;
 
 /// Most unstarred entries kept; starred entries are never pruned.
 pub const HISTORY_UNSTARRED_MAX: usize = 1000;
@@ -34,14 +35,23 @@ pub struct NewEntry {
     pub from_picture: bool,
 }
 
-/// Messages never contain entry text.
-#[derive(Clone, Debug, PartialEq, Error)]
+/// Messages never contain entry text. They are in the interface language (see [`crate::i18n`]).
+#[derive(Clone, Debug, PartialEq)]
 pub enum HistoryError {
-    #[error("Nothing to save: the text or its translation is empty")]
     Empty,
-    #[error("{0}")]
     Io(String),
 }
+
+impl std::fmt::Display for HistoryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HistoryError::Empty => f.write_str(Msg::HistoryEmpty.text()),
+            HistoryError::Io(e) => f.write_str(e),
+        }
+    }
+}
+
+impl std::error::Error for HistoryError {}
 
 #[derive(Serialize, Deserialize)]
 struct HistoryFile {
@@ -80,7 +90,7 @@ impl History {
 
     pub fn save(&self, path: &Path) -> Result<(), HistoryError> {
         if self.unsafe_to_write {
-            return Err(HistoryError::Io("History couldn't be read, so it was not overwritten".into()));
+            return Err(HistoryError::Io(Msg::HistoryUnreadable.text().into()));
         }
         let io = |e: std::io::Error| HistoryError::Io(e.to_string());
         let file = HistoryFile { version: CURRENT_VERSION, entries: self.entries.clone() };

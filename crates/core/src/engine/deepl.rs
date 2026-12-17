@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 use super::mt::texts_at;
 use super::{map_http_status, map_reqwest_error, EngineError, SegmentTranslator};
+use crate::i18n::Msg;
 use crate::{SourceChoice, TargetLang};
 
 const NAME: &str = "DeepL";
@@ -64,13 +65,13 @@ impl SegmentTranslator for DeeplEngine {
         let status = resp.status();
         let text = resp.text().await.map_err(|e| map_reqwest_error(NAME, base, &e))?;
         if status.as_u16() == 456 {
-            return Err(EngineError::Api(NAME.into(), "monthly character quota used up".into()));
+            return Err(EngineError::Api(NAME.into(), Msg::QuotaUsedUp.text().into()));
         }
         if !status.is_success() {
             return Err(map_http_status(NAME, status.as_u16(), &text));
         }
         let v: Value = serde_json::from_str(&text)
-            .map_err(|_| EngineError::Api(NAME.into(), "unexpected response".into()))?;
+            .map_err(|_| EngineError::Api(NAME.into(), Msg::UnexpectedResponse.text().into()))?;
         texts_at(NAME, v.get("translations"), "text")
     }
 }

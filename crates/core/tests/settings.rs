@@ -437,3 +437,44 @@ fn validate_rejects_picture_ai_engine_that_is_not_ai() {
         assert_eq!(with(e), Ok(()), "{e}");
     }
 }
+
+#[test]
+fn ui_language_defaults_to_system() {
+    assert_eq!(Settings::default().ui_language, "system");
+    for l in ["system", "en", "zh-Hans"] {
+        assert_eq!(Settings { ui_language: l.into(), ..Default::default() }.validate(), Ok(()), "{l}");
+    }
+}
+
+#[test]
+fn old_settings_file_loads_ui_language_system() {
+    // A v0.1.0 file has no `ui_language`; it loads as "system", and the next save writes the field.
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("settings.json");
+    let mut v = serde_json::to_value(Settings::default()).unwrap();
+    v.as_object_mut().unwrap().remove("ui_language");
+    std::fs::write(&p, v.to_string()).unwrap();
+    let loaded = load(&p);
+    assert_eq!(loaded.ui_language, "system");
+    assert!(!dir.path().join("settings.json.bad").exists());
+    save(&p, &loaded).unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+    assert_eq!(saved["ui_language"], "system");
+}
+
+#[test]
+fn invalid_ui_language_is_rejected() {
+    for l in ["", "zh", "zh-CN", "zh-Hant", "EN", "fr"] {
+        let e = Settings { ui_language: l.into(), ..Default::default() }.validate().unwrap_err();
+        assert_eq!(e, SettingsError::InvalidUiLanguage, "{l}");
+    }
+    assert_eq!(SettingsError::InvalidUiLanguage.to_string(), "Interface language must be system, en or zh-Hans");
+    // A hand-edited file with an unknown language falls back to defaults, like other invalid settings.
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("settings.json");
+    let mut v = serde_json::to_value(Settings::default()).unwrap();
+    v["ui_language"] = "klingon".into();
+    std::fs::write(&p, v.to_string()).unwrap();
+    assert_eq!(load(&p), Settings::default());
+    assert!(dir.path().join("settings.json.bad").exists());
+}

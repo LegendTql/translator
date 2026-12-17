@@ -10,9 +10,13 @@ use serde_json::Value;
 
 use super::tokens::{detokenize, tokenize};
 use super::{map_reqwest_error, EngineError, SegmentTranslator};
+use crate::i18n::Msg;
 use crate::{SourceChoice, TargetLang};
 
-const NAME: &str = "Google Translate (free)";
+/// "Google Translate (free)", in the interface language.
+fn name() -> String {
+    Msg::GoogleFreeName.text().into()
+}
 
 /// Most chars of joined text in one request.
 const MAX_CHARS: usize = 4_500;
@@ -34,7 +38,7 @@ pub struct GoogleFreeEngine {
 #[async_trait]
 impl SegmentTranslator for GoogleFreeEngine {
     fn display_name(&self) -> String {
-        NAME.to_string()
+        name()
     }
 
     fn max_segments(&self) -> usize {
@@ -73,12 +77,12 @@ impl SegmentTranslator for GoogleFreeEngine {
                     for t in &texts {
                         match self.post_lines(&[t], sl, tl).await {
                             Ok(Some(mut l)) => lines.append(&mut l),
-                            Ok(None) | Err(_) => return Err(EngineError::Unavailable(NAME.into())),
+                            Ok(None) | Err(_) => return Err(EngineError::Unavailable(name())),
                         }
                     }
                     lines
                 }
-                None => return Err(EngineError::Unavailable(NAME.into())),
+                None => return Err(EngineError::Unavailable(name())),
             };
             for (&i, line) in group.iter().zip(lines) {
                 out[i] = detokenize(&line, &tokenized[i].tags);
@@ -102,7 +106,7 @@ impl GoogleFreeEngine {
     /// [`EngineError::Api`].
     async fn post(&self, q: &str, sl: &str, tl: &str) -> Result<String, EngineError> {
         let url = format!("{}/translate_a/single", self.base_url.trim_end_matches('/'));
-        let unavailable = || EngineError::Unavailable(NAME.into());
+        let unavailable = || EngineError::Unavailable(name());
         let mut retried = false;
         loop {
             let resp = self
@@ -112,7 +116,7 @@ impl GoogleFreeEngine {
                 .form(&[("q", q)])
                 .send()
                 .await
-                .map_err(|e| map_reqwest_error(NAME, &self.base_url, &e))?;
+                .map_err(|e| map_reqwest_error(&name(), &self.base_url, &e))?;
             let status = resp.status().as_u16();
             match status {
                 429 if !retried => {
@@ -123,11 +127,11 @@ impl GoogleFreeEngine {
                 403 | 429 => return Err(unavailable()),
                 _ => {}
             }
-            let body = resp.text().await.map_err(|e| map_reqwest_error(NAME, &self.base_url, &e))?;
+            let body = resp.text().await.map_err(|e| map_reqwest_error(&name(), &self.base_url, &e))?;
             let json = serde_json::from_str::<Value>(&body).ok();
             if !(200..300).contains(&status) {
                 return match json {
-                    Some(_) => Err(EngineError::Api(NAME.into(), format!("HTTP {status}"))),
+                    Some(_) => Err(EngineError::Api(name(), format!("HTTP {status}"))),
                     None => Err(unavailable()),
                 };
             }

@@ -22,6 +22,7 @@ use async_trait::async_trait;
 use futures::Stream;
 use serde::Serialize;
 
+use crate::i18n::Msg;
 use crate::{SourceChoice, TargetLang};
 
 pub use anthropic::ClaudeEngine;
@@ -69,7 +70,7 @@ impl FromStr for EngineId {
             "deepl" => Ok(EngineId::Deepl),
             _ => match s.strip_prefix("openai:") {
                 Some(id) if !id.is_empty() => Ok(EngineId::OpenAi(id.to_string())),
-                _ => Err(format!("unknown engine id: {s}")),
+                _ => Err(Msg::UnknownEngine.fill(&[("id", s)])),
             },
         }
     }
@@ -89,29 +90,41 @@ pub enum Chunk {
     Truncated,
 }
 
-#[derive(Clone, Debug, PartialEq, thiserror::Error, Serialize)]
+/// Messages are in the interface language (see [`crate::i18n`]).
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum EngineError {
-    #[error("No API key set for {0} — open Settings")]
     MissingKey(String),
-    #[error("Invalid API key for {0} — open Settings")]
     InvalidKey(String),
-    #[error("{0} rate limit reached — try again shortly")]
     RateLimited(String),
     /// Holds the engine's base URL; the wording depends on whether it is a local server.
-    #[error("{}", unreachable_message(.0))]
     Unreachable(String),
-    #[error("{0} did not respond in time")]
     Timeout(String),
-    #[error("Text too long (max 20,000 characters)")]
     TooLong,
-    #[error("{0} error: {1}")]
     Api(String, String),
-    #[error("Connection to {0} was interrupted")]
     Interrupted(String),
     /// The service is blocking or rate-limiting us (free Google Translate).
-    #[error("{0} is unavailable right now — try again later or switch engine (Ctrl+E)")]
     Unavailable(String),
 }
+
+impl fmt::Display for EngineError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let engine = |m: Msg, name: &str| m.fill(&[("engine", name)]);
+        let text = match self {
+            EngineError::MissingKey(n) => engine(Msg::MissingKey, n),
+            EngineError::InvalidKey(n) => engine(Msg::InvalidKey, n),
+            EngineError::RateLimited(n) => engine(Msg::RateLimited, n),
+            EngineError::Unreachable(url) => unreachable_message(url),
+            EngineError::Timeout(n) => engine(Msg::Timeout, n),
+            EngineError::TooLong => Msg::TooLong.text().into(),
+            EngineError::Api(n, m) => Msg::ApiError.fill(&[("engine", n), ("message", m)]),
+            EngineError::Interrupted(n) => engine(Msg::Interrupted, n),
+            EngineError::Unavailable(n) => engine(Msg::Unavailable, n),
+        };
+        f.write_str(&text)
+    }
+}
+
+impl std::error::Error for EngineError {}
 
 pub type ChunkStream = Pin<Box<dyn Stream<Item = Result<Chunk, EngineError>> + Send>>;
 
@@ -189,11 +202,8 @@ pub fn map_reqwest_error(engine: &str, url: &str, e: &reqwest::Error) -> EngineE
 /// "Can't reach" text for a base URL: a local server may simply not be running, while a
 /// cloud service is usually blocked by the network or a missing proxy.
 pub fn unreachable_message(url: &str) -> String {
-    if is_local_url(url) {
-        format!("Can't reach {url} — is the server running?")
-    } else {
-        format!("Can't reach {url} — check your internet connection or proxy (Settings › Network)")
-    }
+    let m = if is_local_url(url) { Msg::UnreachableLocal } else { Msg::UnreachableCloud };
+    m.fill(&[("url", url)])
 }
 
 /// True when the URL's host is `localhost`, a 127.0.0.0/8 address or `[::1]`.
@@ -275,15 +285,12 @@ pub fn http_client(proxy: Option<&str>) -> Result<reqwest::Client, String> {
     let mut builder = client_builder();
     if let Some(url) = proxy {
         // The URL is not echoed: when it does not parse, its password may not be found.
-        let p = reqwest::Proxy::all(url).map_err(|_| {
-            "Proxy is not a valid URL — if the password contains / ? # or @, percent-encode it"
-                .to_string()
-        })?;
+        let p = reqwest::Proxy::all(url).map_err(|_| Msg::ProxyNotUrl.text().to_string())?;
         // Local servers (e.g. Ollama) are always reached directly.
         builder = builder.proxy(p.no_proxy(reqwest::NoProxy::from_string("localhost,127.0.0.0/8,::1")));
     }
     builder.build().map_err(|e| {
-        let msg = format!("Could not set up the network connection: {e}");
+        let msg = Msg::NetworkSetupFailed.fill(&[("error", &e.to_string())]);
         match proxy {
             Some(url) => msg.replace(url, &redact_proxy(url)),
             None => msg,

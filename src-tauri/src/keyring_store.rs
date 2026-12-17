@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use keyring_core::{CredentialStore, Entry, Error};
+use translator_core::i18n::Msg;
 use translator_core::SecretStore;
 
 pub const SERVICE: &str = "translator-app";
@@ -34,7 +35,7 @@ impl KeyringSecrets {
 
 /// Error text for the UI; keyring errors' `Display` never includes the secret.
 fn describe(e: Error) -> String {
-    format!("Credential store error: {e}")
+    Msg::CredentialStore.fill(&[("error", &e.to_string())])
 }
 
 impl SecretStore for KeyringSecrets {
@@ -73,12 +74,12 @@ pub fn platform_secrets(_config_dir: &Path) -> Result<KeyringSecrets, String> {
 #[cfg(not(windows))]
 pub fn platform_secrets(config_dir: &Path) -> Result<KeyringSecrets, String> {
     use keyring_core::sample;
-    let io = |e: std::io::Error| format!("Credential store error: {e}");
+    let io = |e: std::io::Error| Msg::CredentialStore.fill(&[("error", &e.to_string())]);
     std::fs::create_dir_all(config_dir).map_err(io)?;
     let path = config_dir.join("dev-keys.ron");
     let path = path
         .to_str()
-        .ok_or("Credential store error: config path is not UTF-8")?;
+        .ok_or_else(|| Msg::CredentialStore.fill(&[("error", "config path is not UTF-8")]))?;
     eprintln!("warning: API keys are kept in {path}, which is NOT secure (dev build)");
     let sample = sample::Store::new_with_backing(path).map_err(describe)?;
     let store: Arc<CredentialStore> = sample.clone();
