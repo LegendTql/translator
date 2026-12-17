@@ -200,3 +200,27 @@ async fn cancel_during_tail_emits_nothing_more() {
     cancel.cancel();
     assert_eq!(s.next().await, None);
 }
+
+#[tokio::test]
+async fn restores_math_for_llm() {
+    let e = FakeEngine::new(true, vec![text("设 @@MA"), text("TH_1@@ 为正，价格 $5。")]);
+    let ups = collect(e.clone(), "Let $x$ be positive, price $5.").await;
+    assert_eq!(e.calls(), vec!["Let @@MATH_1@@ be positive, price $5.".to_string()]);
+    let joined: String = ups
+        .iter()
+        .filter_map(|u| match u {
+            Update::Chunk { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(joined, "设 $x$ 为正，价格 $5。");
+    assert_eq!(ups.last(), Some(&Update::Done));
+}
+
+#[tokio::test]
+async fn math_only_input_makes_no_call() {
+    let e = FakeEngine::new(true, vec![]);
+    let ups = collect(e.clone(), "$$\nE = mc^2\n$$").await;
+    assert_eq!(ups, vec![chunk("$$\nE = mc^2\n$$"), Update::Done]);
+    assert!(e.calls().is_empty());
+}
