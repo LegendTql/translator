@@ -2,15 +2,16 @@
 // Pure DOM code, no Tauri imports, so it runs under vitest + jsdom.
 import DOMPurify from "dompurify";
 import katex from "katex";
-import { Marked, type MarkedExtension, type Token, type Tokens } from "marked";
+import { Lexer, Marked, type MarkedExtension, type MarkedOptions, type Token, type Tokens } from "marked";
 import { matchMath, mathSpans } from "./math";
 
 // The pane shows KaTeX's HTML (with MathML for screen readers); "Copy formatted" carries MathML only,
 // which Word and OneNote paste as editable equations.
 type MathOutput = "htmlAndMathml" | "mathml";
 
-// No \href, \url or \html… (trust: false); a macro that expands too often stops with an error.
-const KATEX_OPTIONS = { throwOnError: false, trust: false, strict: "ignore", maxExpand: 1000 } as const;
+// No \href, \url or \html… (trust: false); a macro that expands too often stops with an error; \rule and \kern
+// are capped at 20em.
+const KATEX_OPTIONS = { throwOnError: false, trust: false, strict: "ignore", maxExpand: 1000, maxSize: 20 } as const;
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -24,6 +25,25 @@ function renderFormula(token: Tokens.Generic, output: MathOutput): string {
   }
   if (html === "" || html.startsWith('<span class="katex-error"')) return `<code class="math-error">${escapeHtml(token.raw)}</code>`;
   return html;
+}
+
+// The inline sources being lexed, innermost last. marked's emStrongMask hook gets only a masked copy, where \( and
+// \) are already "++"; the copy has the same length, so formulas found in the source mask the same positions.
+const inlineSources: string[] = [];
+
+/** A lexer that records the source of each inline run while it is lexed. */
+function trackingLexer(options?: MarkedOptions): Lexer {
+  const lexer = new Lexer(options);
+  const inlineTokens = lexer.inlineTokens.bind(lexer);
+  lexer.inlineTokens = (src, tokens) => {
+    inlineSources.push(src);
+    try {
+      return inlineTokens(src, tokens);
+    } finally {
+      inlineSources.pop();
+    }
+  };
+  return lexer;
 }
 
 /** Formulas (math.ts rules) as inline tokens, and display formulas that fill their lines as block tokens. */
@@ -61,10 +81,15 @@ function mathExtension(output: MathOutput): MarkedExtension {
       },
     ],
     hooks: {
+      provideLexer: (block) =>
+        block ? (src, options) => trackingLexer(options).lex(src) : (src, options) => trackingLexer(options).inlineTokens(src),
       // Emphasis looks ahead for its closing * or _: one inside a formula must not count.
-      emStrongMask: (src) => {
-        let out = src;
-        for (const [start, end] of mathSpans(src)) out = out.slice(0, start + 1) + "a".repeat(end - start - 2) + out.slice(end - 1);
+      emStrongMask: (masked) => {
+        const src = inlineSources.at(-1);
+        let out = masked;
+        for (const [start, end] of mathSpans(src?.length === masked.length ? src : masked)) {
+          out = out.slice(0, start + 1) + "a".repeat(end - start - 2) + out.slice(end - 1);
+        }
         return out;
       },
     },
@@ -147,7 +172,7 @@ export function renderMarkdown(md: string): string {
 
 /** Block tokens, lexed with the output's own marked setup, so quick jump reads the input's blocks as the output's are rendered. */
 export function lexMarkdown(md: string): Token[] {
-  return marked.lexer(md);
+  return trackingLexer(marked.defaults).lex(md);
 }
 
 /** Clipboard payloads: the Markdown as returned, and the sanitized HTML the pane shows, with formulas as MathML. */

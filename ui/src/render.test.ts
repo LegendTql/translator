@@ -217,3 +217,40 @@ describe("copyPayloads with formulas", () => {
     expect(copyPayloads(md).markdown).toBe(md);
   });
 });
+
+describe("formula edge cases", () => {
+  it("emphasis cannot split a \\(…\\) formula", () => {
+    let el = dom(renderMarkdown("*Let \\(A^*\\) be the adjoint* of A."));
+    expect(el.querySelectorAll(".katex")).toHaveLength(1);
+    expect(el.querySelectorAll("em")).toHaveLength(1);
+    expect(el.querySelector("em .katex")).not.toBeNull();
+    expect(el.querySelector("em")?.lastChild?.textContent).toBe(" be the adjoint");
+    expect(el.querySelector("p")?.lastChild?.textContent).toBe(" of A.");
+
+    el = dom(renderMarkdown("_see \\(x_{i}\\) here_"));
+    expect(el.querySelectorAll(".katex")).toHaveLength(1);
+    expect(el.querySelector("em .katex")).not.toBeNull();
+    expect(el.querySelector("em")?.lastChild?.textContent).toBe(" here");
+
+    expect(katexCount("**see \\[a*b\\] now** and *c*")).toBe(1);
+  });
+
+  it("escaped citation brackets are not math", () => {
+    for (const md of ["Refs:\n\\[1\\] Smith 2020", "see \\[1, 2\\] and \\[3–5\\]", "\\[1-3, 7\\]", "\\[ 12 \\]"]) {
+      const el = dom(renderMarkdown(md));
+      expect(el.querySelector(".katex"), md).toBeNull();
+    }
+    expect(dom(renderMarkdown("Refs:\n\\[1\\] Smith 2020")).textContent).toContain("[1] Smith 2020");
+    expect(katexCount("\\[1+2\\] and \\[x\\]")).toBe(2);
+    expect(katexCount("\\(1, 2\\) and $$3$$")).toBe(2);
+  });
+
+  it("huge rules and kerns are capped at 20em", () => {
+    for (const tex of ["\\rule{1000em}{1000em}", "a\\kern{1000em}b", "\\rule{50000pt}{1pt}"]) {
+      const html = renderMarkdown(`$${tex}$`);
+      const ems = [...html.matchAll(/(-?[\d.]+)em/g)].map((m) => Math.abs(parseFloat(m[1])));
+      expect(ems.length, tex).toBeGreaterThan(0);
+      expect(Math.max(...ems), tex).toBeLessThanOrEqual(20);
+    }
+  });
+});

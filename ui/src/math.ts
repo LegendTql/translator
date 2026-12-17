@@ -2,8 +2,8 @@
 // formulas the engines were kept from translating: inline $…$ and \(…\), display $$…$$ and \[…\].
 // $…$ follows Pandoc's price rule: the opening $ is not followed by whitespace, the closing $ is not preceded
 // by whitespace and not followed by an ASCII digit. A backslash escapes the next character, so \$ is a literal
-// dollar sign. No formula crosses a blank line or a backtick, and none is blank. Code is never math: marked
-// tokenizes code before these positions are reached.
+// dollar sign. No formula crosses a blank line or a backtick, and none is blank. A \[…\] holding only a citation
+// (\[1\], \[2, 4–6\]) is not a formula. Code is never math: marked tokenizes code before these positions are reached.
 
 export interface MathMatch {
   /** The formula with its delimiters, as written. */
@@ -17,6 +17,9 @@ export interface MathMatch {
 const isSpace = (c: string | undefined) => c === " " || c === "\t" || c === "\n" || c === "\f" || c === "\r";
 const isDigit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
 
+// The content of an escaped citation such as \[1\] or \[2, 4–6\]: only digits, commas, hyphens, en dashes and spaces.
+const CITATION = /^[0-9,\-– ]*$/;
+
 /** True when the text from `i` (just after a line break) is a line of only spaces and tabs. */
 function startsBlankLine(s: string, i: number): boolean {
   while (s[i] === " " || s[i] === "\t" || s[i] === "\r") i++;
@@ -29,7 +32,7 @@ function findClose(s: string, from: number, close: string): number {
   while (j < s.length) {
     if (s.startsWith(close, j) && (close !== "$" || (!isSpace(s[j - 1]) && !isDigit(s[j + 1])))) {
       const content = s.slice(from, j);
-      return [...content].every(isSpace) ? -1 : j + close.length;
+      return [...content].every(isSpace) || (close === "\\]" && CITATION.test(content)) ? -1 : j + close.length;
     }
     const c = s[j];
     if (c === "`" || (c === "\n" && startsBlankLine(s, j + 1))) return -1;
