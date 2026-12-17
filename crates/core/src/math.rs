@@ -4,7 +4,8 @@
 //! opening `$` is not followed by whitespace, the closing `$` is not preceded by whitespace and
 //! not followed by an ASCII digit. A backslash escapes the next character, so `\$` is a
 //! literal dollar sign. No formula crosses a blank line, a backtick or a code block, and none
-//! is empty. The UI's tokenizer (`ui/src/math.ts`) applies the same rules.
+//! is empty. A `\[…\]` holding only a citation (`\[1\]`, `\[2, 4–6\]`) is not a formula.
+//! The UI's tokenizer (`ui/src/math.ts`) applies the same rules.
 
 use std::ops::Range;
 
@@ -76,7 +77,8 @@ fn find_close(bytes: &[u8], from: usize, limit: usize, close: &[u8]) -> Option<u
             };
             if closes {
                 let content = &bytes[from..j];
-                return (!content.iter().all(u8::is_ascii_whitespace)).then_some(j + close.len());
+                let blank = content.iter().all(u8::is_ascii_whitespace);
+                return (!blank && !(close == b"\\]" && is_citation(content))).then_some(j + close.len());
             }
         }
         match bytes[j] {
@@ -87,6 +89,13 @@ fn find_close(bytes: &[u8], from: usize, limit: usize, close: &[u8]) -> Option<u
         }
     }
     None
+}
+
+/// True for the content of an escaped citation such as `\[1\]` or `\[2, 4–6\]`: only digits,
+/// commas, hyphens, en dashes and spaces.
+fn is_citation(content: &[u8]) -> bool {
+    std::str::from_utf8(content)
+        .is_ok_and(|s| s.chars().all(|c| c.is_ascii_digit() || matches!(c, ',' | '-' | '–' | ' ')))
 }
 
 /// True when `rest` (the text after a line break) is a line of only spaces and tabs.

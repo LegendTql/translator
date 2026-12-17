@@ -74,3 +74,13 @@ fn unclosed_delimiters_are_text() {
 fn non_ascii_formula() {
     assert_eq!(found("设 $α+β$ 为"), vec![("$α+β$", false)]);
 }
+
+#[test]
+fn escaped_citation_brackets_are_not_math() {
+    for md in ["Refs:\n\\[1\\] Smith 2020", "see \\[1, 2\\] and \\[3–5\\]", "\\[1-3, 7\\]", "\\[ 12 \\]"] {
+        assert_eq!(found(md), vec![], "{md:?}");
+    }
+    assert_eq!(found("\\[1+2\\] and \\[x\\]"), vec![("\\[1+2\\]", true), ("\\[x\\]", true)]);
+    // Only \[…\]: the other delimiters keep numbers.
+    assert_eq!(found("\\(1, 2\\) and $$3$$"), vec![("\\(1, 2\\)", false), ("$$3$$", true)]);
+}
