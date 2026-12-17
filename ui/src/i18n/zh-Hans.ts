@@ -213,7 +213,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   "settings.debounce": "翻译延迟（毫秒）",
   "settings.defaultEngine": "默认引擎",
   "settings.autoCopy": "自动复制译文",
-  "settings.keyFailed": "设置已保存，但有一个密钥未能更新：{error}",
+  "settings.keyFailed": "设置已保存，但 {engine} 的密钥未能更新：{error}",
   "settings.refreshFailed": "设置已保存，但主窗口未能刷新：{error}",
   "settings.reloadFailed": "设置已保存，但未能重新载入：{error}",
 };

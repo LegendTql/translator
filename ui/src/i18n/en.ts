@@ -211,7 +211,7 @@ export const en = {
   "settings.debounce": "Debounce (ms)",
   "settings.defaultEngine": "Default engine",
   "settings.autoCopy": "Copy result automatically",
-  "settings.keyFailed": "Settings saved, but a key could not be updated: {error}",
+  "settings.keyFailed": "Settings saved, but the {engine} key could not be updated: {error}",
   "settings.refreshFailed": "Settings saved, but the main window could not refresh: {error}",
   "settings.reloadFailed": "Settings saved, but they could not be reloaded: {error}",
 };

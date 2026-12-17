@@ -145,11 +145,15 @@ const labelled = (b: HTMLButtonElement, label: string) => {
 };
 
 interface KeyRow { id: string; has: boolean; input: HTMLInputElement }
-const keyRow = (id: string, has: boolean): KeyRow => ({
+/** `typed`: a key typed in a sheet that had to open again before it was stored (see `openSettings`). */
+const keyRow = (id: string, has: boolean, typed = ""): KeyRow => ({
   id,
   has,
-  input: h("input", { type: "password", placeholder: keyFieldPlaceholder(has), autocomplete: "off" }),
+  input: h("input", { type: "password", placeholder: keyFieldPlaceholder(has), autocomplete: "off", value: typed }),
 });
+
+/** Why the sheet must open again, and the keys typed in it that were not stored yet, by engine id. */
+interface Reopen { notice: string; unsent: Map<string, string> }
 
 /** Opens the panel and resolves when it closes (saved or dismissed). */
 export async function openSettings(opts: SettingsOptions = {}): Promise<void> {
@@ -162,19 +166,20 @@ export async function openSettings(opts: SettingsOptions = {}): Promise<void> {
       return [] as string[];
     });
     // A save that switched the interface language but must stay open (a key failed) closes the sheet and
-    // opens it again, built in the new language from what was saved, with the failure shown.
-    let notice = "";
+    // opens it again, built in the new language from what was saved, with the failure shown and the keys
+    // not stored yet back in their fields. Those keys live only here, in memory, until the sheet closes.
+    let reopen: Reopen | null = null;
     do {
       const [dto, langs, engines] = await Promise.all([api.getSettings(), api.listLanguages(), api.listEngines()]);
-      notice = await show(dto, langs, engines, fonts, opts, notice);
-    } while (notice !== "");
+      reopen = await show(dto, langs, engines, fonts, opts, reopen);
+    } while (reopen !== null);
   } finally {
     open = false;
   }
 }
 
-/** Resolves with "" when the sheet closed, or with the failure to show when it must open again. */
-function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInfo[], fonts: Promise<string[]>, opts: SettingsOptions, notice: string): Promise<string> {
+/** Resolves with null when the sheet closed, or with what to show when it must open again. */
+function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInfo[], fonts: Promise<string[]>, opts: SettingsOptions, reopened: Reopen | null): Promise<Reopen | null> {
   return new Promise((resolve) => {
     const sources = langs.sources.map((s) => s.code);
     const sourceOpts = langs.sources.map((s): [string, string] => [s.code, languageName(s.code, s.name)]);
@@ -208,11 +213,13 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     // What Cancel and Esc go back to: the theme as last saved.
     let savedTheme = themeOf(dto);
     const hasKey = (id: string) => dto.keys_set[id] === true;
-    const keys = { claude: keyRow("claude", hasKey("claude")), deepseek: keyRow("deepseek", hasKey("deepseek")), google: keyRow("google", hasKey("google")), deepl: keyRow("deepl", hasKey("deepl")) };
+    const typed = (id: string) => reopened?.unsent.get(id) ?? "";
+    const row = (id: string) => keyRow(id, hasKey(id), typed(id));
+    const keys = { claude: row("claude"), deepseek: row("deepseek"), google: row("google"), deepl: row("deepl") };
     const profileKeys = new Map<string, KeyRow>();
     const profileKey = (p: OpenAiProfile) => {
       let k = profileKeys.get(p.id);
-      if (!k) profileKeys.set(p.id, (k = keyRow(`openai:${p.id}`, hasKey(`openai:${p.id}`))));
+      if (!k) profileKeys.set(p.id, (k = row(`openai:${p.id}`)));
       return k;
     };
 
@@ -552,7 +559,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     const barSize = bar && typeof ResizeObserver === "function" ? new ResizeObserver(fitBelowBar) : null;
     if (bar) barSize?.observe(bar);
 
-    function close(reopenWith = ""): void {
+    function close(reopenWith: Reopen | null = null): void {
       syncWatch = null;
       barSize?.disconnect();
       // Unsaved appearance changes were only a preview.
@@ -570,6 +577,12 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
 
     let base: Settings | api.SettingsDto = dto;
 
+    /** An engine id's name for messages: a built-in engine, or a profile (saved, new or removed). */
+    const engineLabel = (id: string): string =>
+      engines.find((e) => e.id === id)?.name ??
+      [...rows.openai_profiles, ...dto.openai_profiles].find((p) => `openai:${p.id}` === id)?.name ??
+      id;
+
     async function save(): Promise<void> {
       saveBtn.disabled = true;
       showError("");
@@ -586,17 +599,23 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
         // Settings are saved; apply key changes (new profiles exist now), then tell the main window.
         // Put into words at the end: onSaved may have switched the interface language meanwhile.
         let failure: (() => string) | null = null;
+        const jobs: [string, string | null][] = [];
+        for (const k of [keys.claude, keys.deepseek, keys.google, keys.deepl]) if (k.input.value !== "") jobs.push([k.id, k.input.value]);
+        for (const p of rows.openai_profiles) {
+          const v = profileKey(p).input.value;
+          if (v !== "") jobs.push([`openai:${p.id}`, v]);
+        }
+        for (const id of original) if (!rows.openai_profiles.some((p) => p.id === id)) jobs.push([`openai:${id}`, null]);
+        // The keys from the failed one on were not stored.
+        let stored = 0;
         try {
-          const jobs: [string, string | null][] = [];
-          for (const k of [keys.claude, keys.deepseek, keys.google, keys.deepl]) if (k.input.value !== "") jobs.push([k.id, k.input.value]);
-          for (const p of rows.openai_profiles) {
-            const v = profileKey(p).input.value;
-            if (v !== "") jobs.push([`openai:${p.id}`, v]);
+          for (const [id, key] of jobs) {
+            await api.setApiKey(id, key);
+            stored++;
           }
-          for (const id of original) if (!rows.openai_profiles.some((p) => p.id === id)) jobs.push([`openai:${id}`, null]);
-          for (const [id, key] of jobs) await api.setApiKey(id, key);
         } catch (err) {
-          failure = () => t("settings.keyFailed", { error: String(err) });
+          const engine = engineLabel(jobs[stored][0]);
+          failure = () => t("settings.keyFailed", { engine, error: String(err) });
         }
         try {
           await opts.onSaved?.();
@@ -610,7 +629,9 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
           failure ??= () => t("settings.reloadFailed", { error: String(err) });
         }
         if (failure && currentLanguage() !== languageBefore) {
-          close(failure());
+          const unsent = new Map<string, string>();
+          for (const [id, key] of jobs.slice(stored)) if (key !== null) unsent.set(id, key);
+          close({ notice: failure(), unsent });
           return;
         }
         if (failure) {
@@ -623,7 +644,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       }
     }
 
-    showError(notice);
+    showError(reopened?.notice ?? "");
     document.addEventListener("keydown", onEsc, true);
     document.body.append(overlay);
     (panel.querySelector("button, select, input") as HTMLElement | null)?.focus();

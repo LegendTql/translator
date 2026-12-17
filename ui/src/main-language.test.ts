@@ -190,8 +190,22 @@ describe("interface language", () => {
     const sheet = document.querySelector(".settings-panel")!;
     expect(document.querySelectorAll(".settings-panel")).toHaveLength(1);
     expect(sheet.querySelector("h2")!.textContent).toBe("Settings");
-    expect(sheet.querySelector(".error")!.textContent).toBe("Settings saved, but a key could not be updated: credential store unavailable");
+    expect(sheet.querySelector(".error")!.textContent).toBe("Settings saved, but the Claude key could not be updated: credential store unavailable");
     expect(languageSelect().value).toBe("en");
+    // The key that was not stored is back in its field, so Save can try it again; nothing else kept it.
+    const again = [...document.querySelectorAll<HTMLInputElement>('.settings-panel input[type="password"]')];
+    expect(again.map((k) => k.value)).toEqual(["sk-test", "", "", ""]);
+    expect(JSON.stringify(vi.mocked(api.saveSettings).mock.calls)).not.toContain("sk-test");
+    expect(JSON.stringify({ ...localStorage })).not.toContain("sk-test");
+    vi.mocked(api.setApiKey).mockClear();
+    [...document.querySelectorAll<HTMLButtonElement>(".settings-panel .actions button")].at(-1)!.click();
+    await flush();
+    expect(api.setApiKey).toHaveBeenCalledWith("claude", "sk-test");
+    expect(document.querySelector(".settings-panel")).toBeNull();
+    byId("settings").click();
+    await flush();
+    // Once stored (or the sheet closed), the typed key is gone from memory.
+    expect([...document.querySelectorAll<HTMLInputElement>('.settings-panel input[type="password"]')][0].value).toBe("");
     expect(byId("history").title).toBe("History (Ctrl+H)");
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await flush();
