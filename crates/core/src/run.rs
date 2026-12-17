@@ -1,4 +1,4 @@
-//! Orchestration of one translation request: input check, code protection, streaming,
+//! Orchestration of one translation request: input check, code and formula protection, streaming,
 //! restoration and post-checks, reported as a stream of UI updates.
 
 use std::sync::Arc;
@@ -48,7 +48,7 @@ pub fn run_translation(
                 return;
             }
             send.text = p.text;
-            restorer = Some(StreamRestorer::new(p.blocks));
+            restorer = Some(StreamRestorer::with_math(p.blocks, p.math));
         }
 
         let started = tokio::select! {

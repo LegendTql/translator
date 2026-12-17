@@ -53,3 +53,11 @@ fn prompt_names_languages() {
     let p = system_prompt(SourceChoice::Auto, TargetLang::parse("en-US").unwrap());
     assert!(p.contains("text into American English"), "{p}");
 }
+
+#[test]
+fn prompt_mentions_math_placeholders() {
+    let p = system_prompt(SourceChoice::Auto, TargetLang::parse("zh-Hans").unwrap());
+    assert!(p.contains("@@MATH_1@@"), "{p}");
+    assert!(p.contains("@@CODE_BLOCK_1@@"), "{p}");
+    assert!(p.contains("formula") || p.contains("LaTeX"), "{p}");
+}

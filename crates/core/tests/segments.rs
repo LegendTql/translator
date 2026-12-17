@@ -168,3 +168,92 @@ fn identity_keeps_underscore_emphasis() {
         assert_eq!(identity(md), md);
     }
 }
+
+/// Originals of the keeps the segment's HTML sends as `translate="no"` spans.
+fn kept(seg: &Segment) -> Vec<&str> {
+    (0..seg.keeps.len())
+        .filter(|k| seg.html.contains(&format!("<span translate=\"no\" data-k=\"{k}\">")))
+        .map(|k| seg.keeps[k].original.as_str())
+        .collect()
+}
+
+#[test]
+fn math_is_a_keep() {
+    let md = "Let $x^2$ be \\(y_1\\) now";
+    let segs = to_segments(md);
+    assert_eq!(
+        segs[0].html,
+        "Let <span translate=\"no\" data-k=\"0\">$x^2$</span> be <span translate=\"no\" data-k=\"1\">\\(y_1\\)</span> now"
+    );
+    assert_eq!(identity(md), md);
+}
+
+#[test]
+fn translated_segment_keeps_formula() {
+    let md = "Let $x^2$ be positive";
+    assert_eq!(translate_one(md, "设 <span translate=\"no\" data-k=\"0\">x²</span> 为正"), "设 $x^2$ 为正");
+    // A dropped formula is appended, like inline code.
+    assert_eq!(translate_one(md, "设为正"), "设为正$x^2$");
+}
+
+#[test]
+fn price_text_is_not_kept() {
+    for md in ["It costs $5 and $10", "echo $HOME and $PATH", "$ 5$ and 5$"] {
+        let segs = to_segments(md);
+        assert!(!segs[0].html.contains("translate=\"no\""), "{}", segs[0].html);
+        assert_eq!(identity(md), md);
+    }
+}
+
+#[test]
+fn display_math_in_paragraph() {
+    let md = "where $$\\sum_i a_i * b_i$$ holds and\n\\[\n[0, 1] * x_2\n\\]\nends";
+    let segs = to_segments(md);
+    assert_eq!(segs.len(), 1);
+    assert_eq!(kept(&segs[0]), vec!["$$\\sum_i a_i * b_i$$", "\\[\n[0, 1] * x_2\n\\]"]);
+    // Only the two line breaks outside the formulas.
+    assert_eq!(segs[0].html.matches("<br").count(), 2, "{}", segs[0].html);
+    assert_eq!(identity(md), md);
+    assert_eq!(
+        translate_one(md, "其中 <span data-k=\"0\"></span> 成立且 <span data-k=\"1\"></span> 结束"),
+        "其中 $$\\sum_i a_i * b_i$$ 成立且 \\[\n[0, 1] * x_2\n\\] 结束"
+    );
+}
+
+#[test]
+fn emphasis_cannot_split_a_formula() {
+    for md in ["*see* $a_1 * b_2$ and $c * d$ *e*", "_a $b_c$ d_", "**$x$** and $a*b$*c*", "$x_1$ _y_ $z_2$"] {
+        let segs = to_segments(md);
+        let formulas: Vec<&str> = kept(&segs[0]).into_iter().filter(|o| o.starts_with('$')).collect();
+        let expected: Vec<&str> = translator_core::math::math_spans(md).into_iter().map(|s| &md[s.range]).collect();
+        assert_eq!(formulas, expected, "{md:?}: {}", segs[0].html);
+        assert_eq!(identity(md), md);
+    }
+}
+
+#[test]
+fn multiline_display_math_stays_one_block() {
+    let md = "Then\n\n$$\na^2\n- 2ab\n+ b^2\n$$\n\nso.";
+    let segs = to_segments(md);
+    assert_eq!(htmls(&segs)[1], "<span translate=\"no\" data-k=\"0\">$$\na^2\n- 2ab\n+ b^2\n$$</span>");
+    assert_eq!(identity(md), md);
+}
+
+#[test]
+fn math_in_table_list_and_quote() {
+    let md = "| a | b |\n|---|---|\n| $x_1$ | \\(y\\) |\n\n- item $z^2$ here\n\n> quote $$\n> w * v\n> $$ end\n";
+    let segs = to_segments(md);
+    let all: Vec<&str> = segs.iter().flat_map(kept).collect();
+    assert_eq!(all, vec!["$x_1$", "\\(y\\)", "$z^2$", "$$\nw * v\n$$"]);
+    assert_eq!(identity(md), md);
+    let back: Vec<String> = segs.iter().map(|g| segment_to_markdown(g, &g.html.replace("item", "项"))).collect();
+    let out = splice(md, &segs, &back);
+    assert!(out.contains("| $x_1$ | \\(y\\) |") && out.contains("- 项 $z^2$ here") && out.contains("> quote $$\n> w * v\n> $$ end"), "{out}");
+}
+
+#[test]
+fn code_is_not_math_in_segments() {
+    let md = "Use `$x$` and $y$";
+    let segs = to_segments(md);
+    assert_eq!(kept(&segs[0]), vec!["`$x$`", "$y$"]);
+}

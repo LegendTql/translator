@@ -151,6 +151,7 @@ messages! {
     NetworkSetupFailed => "Could not set up the network connection: {error}", "无法建立网络连接：{error}";
     InlineCodeChanged => "Some inline code may have changed: {code}", "部分行内代码可能被改动了：{code}";
     CodeBlockMoved => "A code block was moved to the end", "有代码块被移到了末尾";
+    FormulaMoved => "A formula was moved to the end", "有公式被移到了末尾";
 
     // Settings.
     DuplicateRule => "{source} has more than one rule", "{source} 的规则重复了";

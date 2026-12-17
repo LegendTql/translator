@@ -116,6 +116,7 @@ export const en = {
   "help.toggleView": "Rendered or Markdown view",
   "help.copyMarkdown": "Copy as Markdown",
   "help.copyFormatted": "Copy formatted",
+  "help.formulas": "Formulas: kept as written, shown typeset",
   "help.clickSentence": "Click a sentence",
   "help.highlight": "Highlight the matching sentence",
   "help.clearHighlight": "Clear the highlight",

@@ -6,6 +6,7 @@ pub mod i18n;
 pub mod jobs;
 pub mod secrets;
 pub mod lang;
+pub mod math;
 pub mod md;
 pub mod picture;
 pub mod protect;

@@ -1,5 +1,5 @@
 //! Markdown analysis: inline runs (translatable inline content per block),
-//! code block ranges, prose text for detection, inline code spans and bare URLs.
+//! code block ranges, prose text for detection (without formulas), inline code spans and bare URLs.
 
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -122,8 +122,10 @@ pub fn code_block_ranges(md: &str) -> Vec<Range<usize>> {
         .collect()
 }
 
-/// Plain prose for language detection: text outside code (blocks and spans), with bare URLs removed.
+/// Plain prose for language detection: text outside code (blocks and spans) and formulas, with
+/// bare URLs removed.
 pub fn prose_text(md: &str) -> String {
+    let md = &blank_math(md);
     events_outside_opaque_blocks(md)
         .filter_map(|(event, _)| match event {
             Event::Text(text) => Some(remove_bare_urls(&text)),
@@ -131,6 +133,17 @@ pub fn prose_text(md: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// `md` with each formula replaced by spaces of the same byte length: LaTeX commands are English
+/// words to the detector, and would outweigh the prose around them.
+fn blank_math(md: &str) -> String {
+    let mut bytes = md.as_bytes().to_vec();
+    for span in crate::math::math_spans(md) {
+        bytes[span.range].fill(b' ');
+    }
+    // Formulas start and end at ASCII delimiters, so only whole characters were replaced.
+    String::from_utf8(bytes).unwrap_or_else(|_| md.to_string())
 }
 
 fn remove_bare_urls(text: &str) -> String {

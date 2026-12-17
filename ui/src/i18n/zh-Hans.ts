@@ -118,6 +118,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   "help.toggleView": "在预览和 Markdown 源码之间切换",
   "help.copyMarkdown": "复制为 Markdown",
   "help.copyFormatted": "带格式复制",
+  "help.formulas": "公式：保持原样，排版显示",
   "help.clickSentence": "点击句子",
   "help.highlight": "高亮对应的句子",
   "help.clearHighlight": "取消高亮",

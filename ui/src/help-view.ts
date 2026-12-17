@@ -18,6 +18,7 @@ const ROWS: { title: MessageKey; rows: [string | MessageKey, MessageKey][] }[] =
       ["Ctrl+M", "help.toggleView"],
       ["Ctrl+Shift+C", "help.copyMarkdown"],
       ["Ctrl+Alt+C", "help.copyFormatted"],
+      ["$…$  $$…$$", "help.formulas"],
       ["help.clickSentence", "help.highlight"],
       ["Esc", "help.clearHighlight"],
     ],

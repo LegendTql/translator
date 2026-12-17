@@ -76,6 +76,22 @@ run's `translator-windows-installer` artifact.
 | Google Cloud | API key | Official Cloud Translation API (v2, HTML mode). |
 | DeepL | API key | Free (`…:fx`) and Pro keys. |
 
+## Formulas
+
+LaTeX formulas are never translated, with any engine: inline `$…$` and `\(…\)`, display
+`$$…$$` and `\[…\]`. AI engines get each formula as a `@@MATH_n@@` placeholder and Google
+and DeepL as text marked not to translate; either way it comes back exactly as written. The
+output shows formulas typeset (KaTeX, bundled with the app, nothing is downloaded); one that
+can't be typeset shows its source in red.
+- Prices and shell variables stay text: a `$` followed by a space, or a closing `$` after a
+  space or before a digit, doesn't start or end a formula ("$5 and $10", "echo $HOME and
+  $PATH"). Write `\$` for a dollar sign that should never pair up. `\[1\]` and `\[2, 4–6\]`
+  (citations) are text too.
+- Text in inline code and code blocks is never a formula.
+- In a table, write `\vert` or `\|` instead of `|` inside a formula: a bare `|` ends the cell.
+- Copy as Markdown keeps the LaTeX. Copy formatted pastes formulas into Word and OneNote as
+  editable equations.
+
 ## Network and proxies
 
 - By default every engine uses the **Windows proxy settings** (Settings › Network & internet ›
@@ -321,7 +337,11 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 40. On a Windows without the Chinese (Simplified) language, open a picture: the note under the
     status line says to add Chinese (Simplified) in Windows Settings › Time & language ›
     Language, and English text in the picture is still translated.
-41. Interface language: in Settings › Appearance › Interface language choose 简体中文 and Save.
+41. Formulas: translate `Let $x^2 + y_1$ be \(n\), at $5 and $10:` followed by a line
+    `$$\frac{a}{b}$$`, with Google Translate (free) and with an AI engine. The formulas are
+    typeset and unchanged, "$5 and $10" is plain text, and `$\frac{$` shows its source in red.
+    Ctrl+Shift+C gives the LaTeX; Ctrl+Alt+C into Word gives editable equations.
+42. Interface language: in Settings › Appearance › Interface language choose 简体中文 and Save.
     At once, without a restart, the header tooltips, footer buttons, status line, language menus
     (英语, 简体中文) and Settings, History, Help and the picture view are in Chinese, and an error
     such as a wrong API key reads in Chinese. Choose Follow Windows: on a Chinese Windows it

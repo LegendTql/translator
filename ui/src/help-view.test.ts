@@ -27,6 +27,7 @@ describe("help page", () => {
       ["Ctrl+M", "Rendered or Markdown view"],
       ["Ctrl+Shift+C", "Copy as Markdown"],
       ["Ctrl+Alt+C", "Copy formatted"],
+      ["$…$  $$…$$", "Formulas: kept as written, shown typeset"],
       ["Click a sentence", "Highlight the matching sentence"],
       ["Esc", "Clear the highlight"],
       ["Ctrl+O", "Open a picture"],
@@ -79,7 +80,8 @@ describe("help page in Chinese", () => {
     expect([...panel.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["翻译", "译文", "图片", "页面", "历史记录页面", "全局"]);
     const rows = [...panel.querySelectorAll("tr")].map((tr) => [...tr.children].map((c) => c.textContent));
     expect(rows[0]).toEqual(["Ctrl+Enter", "立即翻译并保存到历史记录"]);
-    expect(rows[11]).toEqual(["按住 Space", "显示原图"]);
+    expect(rows[7]).toEqual(["$…$  $$…$$", "公式：保持原样，排版显示"]);
+    expect(rows[12]).toEqual(["按住 Space", "显示原图"]);
     expect(rows.at(-1)).toEqual(["无", "开启或关闭剪贴板翻译（在任何应用中都可用）"]);
   });
 });
