@@ -443,11 +443,17 @@ async function copyImage(): Promise<void> {
 async function savePicture(): Promise<void> {
   const p = pic;
   if (!ready(p)) return;
+  let png: Uint8Array;
   try {
-    const png = new Uint8Array(await (await fullSizePng(p)).arrayBuffer());
+    png = new Uint8Array(await (await fullSizePng(p)).arrayBuffer());
+  } catch (err) {
+    return showToast(t("picture.saveFailed", { error: String(err) }));
+  }
+  try {
     if (await api.savePicture(png, pictureFileName(p.name))) showToast(t("picture.saved"));
   } catch (err) {
-    showToast(t("picture.saveFailed", { error: String(err) }));
+    // The backend's message is already a whole sentence ("Couldn't save the picture: …"), in the interface language.
+    showToast(String(err));
   }
 }
 

@@ -520,6 +520,23 @@ describe("picture view", () => {
     expect(byId("toast").textContent).toBe("Text copied");
   });
 
+  it("a failed save shows the backend's message once", async () => {
+    await openPicture(png(), "a.png", ctx());
+    vi.mocked(api.savePicture).mockRejectedValueOnce("Couldn't save the picture: Access is denied. (os error 5)");
+    byId("picture-save").click();
+    await flush();
+    expect(byId("toast").textContent).toBe("Couldn't save the picture: Access is denied. (os error 5)");
+    setLanguage("zh-Hans");
+    try {
+      vi.mocked(api.savePicture).mockRejectedValueOnce("无法保存图片：拒绝访问。 (os error 5)");
+      byId("picture-save").click();
+      await flush();
+      expect(byId("toast").textContent).toBe("无法保存图片：拒绝访问。 (os error 5)");
+    } finally {
+      setLanguage("en");
+    }
+  });
+
   it("a cancelled save shows no toast; a pasted picture is saved as translated.png", async () => {
     vi.mocked(api.savePicture).mockResolvedValue(false);
     await openPicture(png(), null, ctx());
