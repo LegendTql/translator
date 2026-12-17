@@ -26,6 +26,7 @@ describe("help page", () => {
       ["Ctrl+M", "Rendered or Markdown view"],
       ["Ctrl+Shift+C", "Copy as Markdown"],
       ["Ctrl+Alt+C", "Copy formatted"],
+      ["$…$  $$…$$", "Formulas: kept as written, shown typeset"],
       ["Click a sentence", "Highlight the matching sentence"],
       ["Esc", "Clear the highlight"],
       ["Ctrl+O", "Open a picture"],

@@ -548,6 +548,10 @@ html[data-layout="side"] .foot .to-stacked { display: block; }
 }
 .output pre code { padding: 0; background: none; font-size: inherit; border-radius: 0; }
 
+/* Formulas (KaTeX, render.ts): a wide display formula scrolls on its own; one KaTeX can't parse shows its source. */
+.output .katex-display { overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+.output code.math-error { color: var(--error); }
+
 .output table { border-collapse: collapse; font-size: calc(14 * var(--px)); }
 .output th, .output td { border: 1px solid var(--hair); padding: 4px 10px; text-align: left; }
 .output th { font-weight: 600; background: var(--code-bg); }

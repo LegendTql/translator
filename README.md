@@ -76,6 +76,20 @@ run's `translator-windows-installer` artifact.
 | Google Cloud | API key | Official Cloud Translation API (v2, HTML mode). |
 | DeepL | API key | Free (`…:fx`) and Pro keys. |
 
+## Formulas
+
+LaTeX formulas are never translated, with any engine: inline `$…$` and `\(…\)`, display
+`$$…$$` and `\[…\]`. AI engines get each formula as a `@@MATH_n@@` placeholder and Google
+and DeepL as text marked not to translate; either way it comes back exactly as written. The
+output shows formulas typeset (KaTeX, bundled with the app, nothing is downloaded); one that
+can't be typeset shows its source in red.
+- Prices and shell variables stay text: a `$` followed by a space, or a closing `$` after a
+  space or before a digit, doesn't start or end a formula ("$5 and $10", "echo $HOME and
+  $PATH"). Write `\$` for a dollar sign that should never pair up.
+- Text in inline code and code blocks is never a formula.
+- Copy as Markdown keeps the LaTeX. Copy formatted pastes formulas into Word and OneNote as
+  editable equations.
+
 ## Network and proxies
 
 - By default every engine uses the **Windows proxy settings** (Settings › Network & internet ›
@@ -317,6 +331,10 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 40. On a Windows without the Chinese (Simplified) language, open a picture: the note under the
     status line says to add Chinese (Simplified) in Windows Settings › Time & language ›
     Language, and English text in the picture is still translated.
+41. Formulas: translate `Let $x^2 + y_1$ be \(n\), at $5 and $10:` followed by a line
+    `$$\frac{a}{b}$$`, with Google Translate (free) and with an AI engine. The formulas are
+    typeset and unchanged, "$5 and $10" is plain text, and `$\frac{$` shows its source in red.
+    Ctrl+Shift+C gives the LaTeX; Ctrl+Alt+C into Word gives editable equations.
 
 Note: Ctrl+Alt+C is the same as AltGr+C on some keyboard layouts and may clash with
 typing there; Ctrl+Shift+C and the Copy formatted button still work.

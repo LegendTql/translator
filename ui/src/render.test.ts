@@ -88,3 +88,132 @@ describe("copyPayloads", () => {
     expect(html).not.toContain("<input");
   });
 });
+
+// The same cases as crates/core/tests/math.rs: the pane renders exactly what core protects.
+const katexCount = (md: string) => dom(renderMarkdown(md)).querySelectorAll(".katex").length;
+
+describe("formulas", () => {
+  it("renders inline and display math", () => {
+    const html = renderMarkdown("a $x^2$ b \\(y\\) c $$z$$ d \\[w\\]");
+    expect(html).toContain('class="katex"');
+    expect(html).toContain('class="katex-display"');
+    const el = dom(html);
+    expect(el.querySelectorAll(".katex")).toHaveLength(4);
+    expect(el.querySelectorAll(".katex-display")).toHaveLength(2);
+    // The delimiters are gone from the visible text.
+    expect(el.querySelector("p")?.textContent).not.toContain("$");
+  });
+
+  it("prices stay text", () => {
+    for (const md of ["It costs $5 and $10", "$ 5$", "5$ and $6", "echo $HOME and $PATH", "a $x $ b", "$x$5"]) {
+      const el = dom(renderMarkdown(md));
+      expect(el.querySelector(".katex"), md).toBeNull();
+      expect(el.textContent?.trim(), md).toBe(md);
+    }
+  });
+
+  it("escaped dollar is text", () => {
+    const el = dom(renderMarkdown("\\$5 and $x$"));
+    expect(el.querySelectorAll(".katex")).toHaveLength(1);
+    expect(el.querySelector("p")?.firstChild?.textContent).toBe("$5 and ");
+    expect(katexCount("$a\\$b$ c")).toBe(1);
+    expect(katexCount("\\\\$x$")).toBe(1);
+  });
+
+  it("code is not math", () => {
+    const el = dom(renderMarkdown("`$x$` and\n```\n$$a$$\n```"));
+    expect(el.querySelector(".katex")).toBeNull();
+    expect(el.querySelector("p > code")?.textContent).toBe("$x$");
+    expect(el.querySelector("pre > code")?.textContent).toBe("$$a$$\n");
+    expect(katexCount("    $$a$$\n")).toBe(0);
+    expect(katexCount("$a `b` c$")).toBe(0);
+    expect(katexCount("`$x` and $y$")).toBe(1);
+  });
+
+  it("display math spans lines, inline math stops at a blank line", () => {
+    const el = dom(renderMarkdown("$$\na+b\n- 2ab\n$$"));
+    expect(el.querySelectorAll(".katex-display")).toHaveLength(1);
+    expect(el.querySelector("ul")).toBeNull();
+    expect(katexCount("\\[\na\n\\]")).toBe(1);
+    expect(katexCount("Then\n$$\na\n- b\n$$\nso")).toBe(1);
+    expect(katexCount("$a\n\nb$")).toBe(0);
+    expect(katexCount("$a\n  \nb$")).toBe(0);
+    expect(katexCount("$a\nb$")).toBe(1);
+  });
+
+  it("unclosed delimiters are text", () => {
+    for (const md of ["$$a", "\\(a", "\\[a", "$a", "$$", "$$$$", "a \\) b \\]"]) expect(katexCount(md), md).toBe(0);
+  });
+
+  it("formulas in a table cell, a list item and a blockquote render in place", () => {
+    const md = "| a | b |\n|---|---|\n| $x_1$ | \\(y\\) |\n\n- item $z^2$\n\n> quote $$w$$\n";
+    const el = dom(renderMarkdown(md));
+    expect(el.querySelectorAll("td .katex")).toHaveLength(2);
+    expect(el.querySelectorAll("li .katex")).toHaveLength(1);
+    expect(el.querySelectorAll("blockquote .katex-display")).toHaveLength(1);
+    expect(el.querySelectorAll("td")).toHaveLength(2);
+  });
+
+  it("emphasis cannot split a formula", () => {
+    const el = dom(renderMarkdown("*see* $a_1 * b_2$ and $c * d$ *e*"));
+    expect(el.querySelectorAll(".katex")).toHaveLength(2);
+    expect([...el.querySelectorAll("em")].map((e) => e.textContent)).toEqual(["see", "e"]);
+    expect(katexCount("_a $b_c$ d_")).toBe(1);
+    expect(katexCount("*a $b*c$ d*")).toBe(1);
+  });
+
+  it("bad formula shows source", () => {
+    const el = dom(renderMarkdown("$\\frac{$"));
+    const code = el.querySelector("code.math-error");
+    expect(code?.textContent).toBe("$\\frac{$");
+    expect(el.querySelector(".katex-error")).toBeNull();
+  });
+
+  it("href is not trusted", () => {
+    for (const tex of ["\\href{javascript:alert(1)}{x}", "\\url{javascript:alert(1)}", "\\htmlClass{x}{y}", "\\htmlData{onclick=alert(1)}{y}"]) {
+      const html = renderMarkdown(`$${tex}$`);
+      const el = dom(html);
+      expect(el.querySelector("a[href], [onclick], script, [data-onclick]"), tex).toBeNull();
+      expect(html.toLowerCase(), tex).not.toContain("javascript:");
+      expect(el.querySelector(".katex, code.math-error"), tex).not.toBeNull();
+    }
+  });
+
+  it("a macro bomb is cut off quickly", () => {
+    const bomb = "\\def\\a{\\b\\b}\\def\\b{\\c\\c}\\def\\c{\\d\\d}\\def\\d{\\e\\e}\\def\\e{\\f\\f}\\def\\f{xxxxxxxxxx}" + "\\a".repeat(5000);
+    expect(bomb.length).toBeGreaterThan(10_000);
+    const loop = "\\def\\x{\\x\\x}\\x " + "y".repeat(10_000);
+    const started = Date.now();
+    for (const tex of [bomb, loop]) {
+      const el = dom(renderMarkdown(`$${tex}$`));
+      expect(el.querySelector("code.math-error")).not.toBeNull();
+    }
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it("macros don't leak from one formula to the next", () => {
+    const el = dom(renderMarkdown("$\\gdef\\foo{X}\\foo$ and $\\foo$"));
+    const shown = [...el.querySelectorAll(".katex-html")].map((x) => x.textContent);
+    // An unknown command is shown as written, in KaTeX's error colour.
+    expect(shown).toEqual(["X", "\\foo"]);
+  });
+});
+
+describe("copyPayloads with formulas", () => {
+  it("copy formatted uses MathML", () => {
+    const { html } = copyPayloads("Let $x^2$ be\n\n$$\\frac{a}{b}$$\n");
+    expect(html).toContain("<math");
+    expect(html).toContain('encoding="application/x-tex"');
+    expect(html).toContain("<semantics>");
+    expect(html).not.toContain('class="katex-html"');
+    const el = dom(html);
+    expect(el.querySelectorAll("math")).toHaveLength(2);
+    expect(el.querySelector("annotation")?.textContent).toBe("x^2");
+    expect(el.querySelectorAll('math[display="block"]')).toHaveLength(1);
+  });
+
+  it("copy markdown keeps source", () => {
+    const md = "Let $x^2$ be \\(y\\)\n\n$$\n\\frac{a}{b}\n$$\n";
+    expect(copyPayloads(md).markdown).toBe(md);
+  });
+});
