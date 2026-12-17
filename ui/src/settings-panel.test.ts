@@ -522,6 +522,7 @@ describe("settings panel in Chinese", () => {
     expect([...section("外观").querySelectorAll(".toggle button")].map((b) => b.textContent)).toEqual(["跟随系统", "浅色", "深色", "上下", "左右"]);
     expect(section("外观").querySelector<HTMLInputElement>(".swatch")!.title).toBe("蓝色");
     expect(fieldIn(section("引擎"), "Claude API 密钥")).toBeTruthy();
+    expect(fieldIn(section("常规"), "自动翻译延迟（毫秒）")).toBeTruthy();
     // Language names in the rule and fallback menus follow the interface language.
     const ruleMenus = [...section("语言对规则").querySelectorAll("select")];
     expect([...ruleMenus[0].options].map((o) => o.textContent)).toEqual(["英语", "中文"]);

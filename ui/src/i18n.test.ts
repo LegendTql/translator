@@ -25,6 +25,12 @@ describe("i18n", () => {
     expect(t("main.historyTitle")).toBe("History (Ctrl+H)");
   });
 
+  it("the clipboard marker says what it switches, on and off", () => {
+    expect([t("clip.on"), t("clip.off")]).toEqual(["● Clipboard on", "Clipboard off"]);
+    setLanguage("zh-Hans");
+    expect([t("clip.on"), t("clip.off")]).toEqual(["● 剪贴板翻译", "剪贴板翻译：关"]);
+  });
+
   it("params are substituted", () => {
     expect(t("main.engineNoKey", { name: "Claude" })).toBe("Claude (no key)");
     // A missing parameter stays as it is; a value is not searched for parameters.

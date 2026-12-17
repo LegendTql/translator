@@ -635,7 +635,7 @@ describe("state in Chinese", () => {
     const manual = run(detected, { type: "cycleSource" }, resolved("en-US", "hello", ZH))[0];
     expect(statusText(manual, names)).toBe("中文（手动）→ 英语（美国）");
     const unknown = run(base(), input("???"), { type: "detected", detection: det(null) }, resolved("en-US", "???", { kind: "auto" }))[0];
-    expect(statusText(unknown, names)).toBe("未识别语言 → 英语（美国）");
+    expect(statusText(unknown, names)).toBe("无法识别语言 → 英语（美国）");
     expect(noEngineText()).toBe("在设置（Ctrl+,）中配置一个引擎即可开始翻译。");
   });
 });

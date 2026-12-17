@@ -135,7 +135,9 @@ describe("interface language", () => {
     expect(byId("status-hint").textContent).toBe("自动识别");
     // The engine names come from the backend, in its language; a missing key is marked in Chinese.
     expect([...byId<HTMLSelectElement>("engine").options].map((o) => o.textContent)).toEqual(["Google 翻译（免费）", "Claude（未设置密钥）"]);
-    expect(byId("clip-watch").textContent).toBe("剪贴板：关");
+    expect(byId("clip-watch").textContent).toBe("剪贴板翻译：关");
+    expect(byId("view-markdown").textContent).toBe("源码");
+    expect(byId("view-markdown").title).toBe("Markdown 源码（Ctrl+M）");
     expect(byId("clip-watch").title).toBe("翻译复制的文本：已关闭（Ctrl+Alt+T）");
   });
 
