@@ -131,3 +131,12 @@ fn prose_keeps_cjk_after_url() {
     assert!(prose.contains("然后运行测试"), "{prose:?}");
     assert!(!prose.contains("https://a.b/c_d"), "{prose:?}");
 }
+
+#[test]
+fn prose_text_drops_formulas() {
+    let prose = prose_text(r"设$\mathbf{x}$为 \(y_i\) 和 $$\sum_i a_i$$ 与 \[z\]，价格 $5 和 $10");
+    for gone in ["mathbf", "y_i", "sum", "z"] {
+        assert!(!prose.contains(gone), "{gone} in {prose:?}");
+    }
+    assert!(prose.contains("设") && prose.contains("为") && prose.contains("$5 和 $10"), "{prose:?}");
+}

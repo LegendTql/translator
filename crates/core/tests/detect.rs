@@ -46,3 +46,20 @@ fn ranked_has_both() {
     assert!(r.ranked.contains(&s("en")) && r.ranked.contains(&s("zh")));
     assert_eq!(r.ranked[0], s("en"));
 }
+
+#[test]
+fn chinese_prose_with_formulas() {
+    let d = det();
+    for text in [
+        r"设$\mathbf{x}\in\mathbb{R}^n$为向量，$f(\mathbf{x}) = \sum_{i=1}^n \alpha_i x_i$。",
+        r"令 $\theta = \arg\min_{\theta} \mathcal{L}(\theta)$，则",
+    ] {
+        assert_eq!(d.detect(text).top, Some(s("zh")), "{text}");
+    }
+}
+
+#[test]
+fn english_prose_full_of_formulas() {
+    let text = r"Let $\mathbf{x}\in\mathbb{R}^n$ be a vector, \(f(\mathbf{x}) = \sum_{i=1}^n \alpha_i x_i\) its score, and $$\theta = \arg\min_{\theta} \mathcal{L}(\theta)$$ the best parameters.";
+    assert_eq!(det().detect(text).top, Some(s("en")));
+}
