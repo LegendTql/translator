@@ -85,8 +85,10 @@ output shows formulas typeset (KaTeX, bundled with the app, nothing is downloade
 can't be typeset shows its source in red.
 - Prices and shell variables stay text: a `$` followed by a space, or a closing `$` after a
   space or before a digit, doesn't start or end a formula ("$5 and $10", "echo $HOME and
-  $PATH"). Write `\$` for a dollar sign that should never pair up.
+  $PATH"). Write `\$` for a dollar sign that should never pair up. `\[1\]` and `\[2, 4–6\]`
+  (citations) are text too.
 - Text in inline code and code blocks is never a formula.
+- In a table, write `\vert` or `\|` instead of `|` inside a formula: a bare `|` ends the cell.
 - Copy as Markdown keeps the LaTeX. Copy formatted pastes formulas into Word and OneNote as
   editable equations.
 
