@@ -2,7 +2,7 @@
 import { shortcutFromKey } from "./shortcut";
 import * as api from "./api";
 import type { OpenAiProfile, Rule, Settings } from "./api";
-import { languageName, t, type MessageKey } from "./i18n";
+import { currentLanguage, languageName, t, type MessageKey } from "./i18n";
 import { ACCENT_PRESETS, FONT_SIZE_MAX, FONT_SIZE_MIN, applyTheme, clampFontSize, isSafeFontName, type Theme } from "./theme";
 
 /** The editable part of Settings; everything else (version, last_engine) comes from the base. */
@@ -11,7 +11,7 @@ export type SettingsRows = Pick<
   | "rules" | "fallback_target" | "fallback_target_alt" | "default_engine" | "debounce_ms" | "claude_model" | "deepseek_model" | "openai_profiles" | "proxy_url" | "auto_copy"
   | "theme_mode" | "accent" | "ui_font" | "code_font" | "font_size" | "layout" | "clipboard_watch" | "clipboard_shortcut"
   | "clipboard_remote"
-  | "picture_reader" | "picture_ai_engine"
+  | "picture_reader" | "picture_ai_engine" | "ui_language"
 >;
 
 /** Appends a rule for the first source without one, targeting `fallback`; unchanged if all have one. */
@@ -47,7 +47,7 @@ export function defaultEngineChoices(
 }
 
 export function rowsToSettings(base: Settings | api.SettingsDto, rows: SettingsRows): Settings {
-  const { keys_set: _keys, shortcut_error: _err, ...plain } = base as Partial<api.SettingsDto> & Settings;
+  const { keys_set: _keys, shortcut_error: _err, ui_language_resolved: _lang, ...plain } = base as Partial<api.SettingsDto> & Settings;
   return {
     ...plain,
     ...rows,
@@ -82,6 +82,13 @@ export const keyFieldPlaceholder = (hasKey: boolean): string => (hasKey ? t("set
 
 /** Help line under Settings › Clipboard › Include remote connections. */
 export const remoteHelp = (): string => t("settings.remoteHelp");
+
+/** Interface language choices. The languages are named in their own language, so anyone can find theirs. */
+export const uiLanguageChoices = (): [Settings["ui_language"], string][] => [
+  ["system", t("settings.uiLanguageSystem")],
+  ["en", "English"],
+  ["zh-Hans", "简体中文"],
+];
 
 /** Accent preset names (theme.ts) as message keys. */
 const ACCENT_NAMES: Record<string, MessageKey> = {
@@ -154,14 +161,20 @@ export async function openSettings(opts: SettingsOptions = {}): Promise<void> {
       console.error("listing fonts failed:", err);
       return [] as string[];
     });
-    const [dto, langs, engines] = await Promise.all([api.getSettings(), api.listLanguages(), api.listEngines()]);
-    await show(dto, langs, engines, fonts, opts);
+    // A save that switched the interface language but must stay open (a key failed) closes the sheet and
+    // opens it again, built in the new language from what was saved, with the failure shown.
+    let notice = "";
+    do {
+      const [dto, langs, engines] = await Promise.all([api.getSettings(), api.listLanguages(), api.listEngines()]);
+      notice = await show(dto, langs, engines, fonts, opts, notice);
+    } while (notice !== "");
   } finally {
     open = false;
   }
 }
 
-function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInfo[], fonts: Promise<string[]>, opts: SettingsOptions): Promise<void> {
+/** Resolves with "" when the sheet closed, or with the failure to show when it must open again. */
+function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInfo[], fonts: Promise<string[]>, opts: SettingsOptions, notice: string): Promise<string> {
   return new Promise((resolve) => {
     const sources = langs.sources.map((s) => s.code);
     const sourceOpts = langs.sources.map((s): [string, string] => [s.code, languageName(s.code, s.name)]);
@@ -190,6 +203,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       clipboard_remote: dto.clipboard_remote,
       picture_reader: dto.picture_reader,
       picture_ai_engine: dto.picture_ai_engine,
+      ui_language: dto.ui_language ?? "system",
     };
     // What Cancel and Esc go back to: the theme as last saved.
     let savedTheme = themeOf(dto);
@@ -375,6 +389,8 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       }
     });
 
+    const uiLanguage = select(uiLanguageChoices(), rows.ui_language, (v) => (rows.ui_language = v as Settings["ui_language"]));
+
     // ---- Appearance: every change previews on the whole window at once ----
     const preview = () => applyTheme(themeOf(rows));
 
@@ -469,6 +485,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     const panel = h("div", { className: "settings-panel sheet", role: "dialog", ariaModal: "true", ariaLabel: t("settings.title") },
       h("h2", { textContent: t("settings.title") }),
       group(t("settings.appearance"),
+        field(t("settings.uiLanguage"), uiLanguage),
         h("div", { className: "field" }, h("span", { textContent: t("settings.colourMode") }), h("div", {}, modeGroup)),
         h("div", { className: "field" }, h("span", { textContent: t("settings.layout") }), h("div", {}, layoutGroup)),
         h("div", { className: "field" }, h("span", { textContent: t("settings.accent") }), accentRow),
@@ -535,14 +552,14 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     const barSize = bar && typeof ResizeObserver === "function" ? new ResizeObserver(fitBelowBar) : null;
     if (bar) barSize?.observe(bar);
 
-    function close(): void {
+    function close(reopenWith = ""): void {
       syncWatch = null;
       barSize?.disconnect();
       // Unsaved appearance changes were only a preview.
       applyTheme(savedTheme);
       document.removeEventListener("keydown", onEsc, true);
       overlay.remove();
-      resolve();
+      resolve(reopenWith);
     }
     function onEsc(e: KeyboardEvent): void {
       if (e.key !== "Escape") return;
@@ -556,6 +573,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
     async function save(): Promise<void> {
       saveBtn.disabled = true;
       showError("");
+      const languageBefore = currentLanguage();
       try {
         const next = rowsToSettings(base, rows);
         try {
@@ -566,7 +584,8 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
         }
         savedTheme = themeOf(next);
         // Settings are saved; apply key changes (new profiles exist now), then tell the main window.
-        let failure = "";
+        // Put into words at the end: onSaved may have switched the interface language meanwhile.
+        let failure: (() => string) | null = null;
         try {
           const jobs: [string, string | null][] = [];
           for (const k of [keys.claude, keys.deepseek, keys.google, keys.deepl]) if (k.input.value !== "") jobs.push([k.id, k.input.value]);
@@ -577,21 +596,25 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
           for (const id of original) if (!rows.openai_profiles.some((p) => p.id === id)) jobs.push([`openai:${id}`, null]);
           for (const [id, key] of jobs) await api.setApiKey(id, key);
         } catch (err) {
-          failure = t("settings.keyFailed", { error: String(err) });
+          failure = () => t("settings.keyFailed", { error: String(err) });
         }
         try {
           await opts.onSaved?.();
         } catch (err) {
-          failure ||= t("settings.refreshFailed", { error: String(err) });
+          failure ??= () => t("settings.refreshFailed", { error: String(err) });
         }
         try {
           // onSaved may have changed last_engine; a retry must not overwrite it with a stale value.
           base = await api.getSettings();
         } catch (err) {
-          failure ||= t("settings.reloadFailed", { error: String(err) });
+          failure ??= () => t("settings.reloadFailed", { error: String(err) });
+        }
+        if (failure && currentLanguage() !== languageBefore) {
+          close(failure());
+          return;
         }
         if (failure) {
-          showError(failure);
+          showError(failure());
           return;
         }
         close();
@@ -600,6 +623,7 @@ function show(dto: api.SettingsDto, langs: api.Languages, engines: api.EngineInf
       }
     }
 
+    showError(notice);
     document.addEventListener("keydown", onEsc, true);
     document.body.append(overlay);
     (panel.querySelector("button, select, input") as HTMLElement | null)?.focus();

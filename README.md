@@ -110,6 +110,10 @@ run's `translator-windows-installer` artifact.
   needed); interface and code fonts, from the fonts installed on Windows (the first entry
   is the bundled default); text size 12–20 px for the input and output text (the rest of
   the window scales with it).
+- **Interface language** (Settings › Appearance › Interface language): Follow Windows (the
+  default: Chinese when the Windows display language is Chinese, English otherwise), English
+  or 简体中文. It applies on Save, without a restart, to the whole window and to the app's
+  messages; product, engine and key names stay as they are.
 - **Layout.** Input above output (stacked) or input left, output right (side by side).
   Switch with the footer button next to Rendered/Markdown, or in Settings › Appearance ›
   Layout. Drag the divider to resize; the position is kept separately for each layout.
@@ -317,6 +321,11 @@ the Linux dev server (no display), so this list is the only UI acceptance test.
 40. On a Windows without the Chinese (Simplified) language, open a picture: the note under the
     status line says to add Chinese (Simplified) in Windows Settings › Time & language ›
     Language, and English text in the picture is still translated.
+41. Interface language: in Settings › Appearance › Interface language choose 简体中文 and Save.
+    At once, without a restart, the header tooltips, footer buttons, status line, language menus
+    (英语, 简体中文) and Settings, History, Help and the picture view are in Chinese, and an error
+    such as a wrong API key reads in Chinese. Choose Follow Windows: on a Chinese Windows it
+    stays Chinese, on an English Windows it switches back to English.
 
 Note: Ctrl+Alt+C is the same as AltGr+C on some keyboard layouts and may clash with
 typing there; Ctrl+Shift+C and the Copy formatted button still work.
@@ -334,7 +343,10 @@ Languages are defined in one place, `crates/core/src/lang.rs`:
 4. Optionally add a default rule in `Settings::default()` (`crates/core/src/settings.rs`).
 5. Update the tests in `lang.rs` and run `cargo test -p translator-core`.
 
-The UI gets the lists from the `list_languages` command, so it needs no change.
+The UI gets the lists from the `list_languages` command, so it needs no change; to name the
+language in Chinese menus too, add `lang.<code>` and `lang.<tag>` entries to the UI's string
+tables (`ui/src/i18n/en.ts` and `ui/src/i18n/zh-Hans.ts`). Without them the menus show the
+English name.
 
 ## License
 

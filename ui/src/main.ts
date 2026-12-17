@@ -8,11 +8,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as api from "./api";
 import { acceptClip } from "./clipboard";
 import { attachJump, type Jump } from "./jump";
-import { applyStaticText, asLanguage, hasKey, setLanguage, t } from "./i18n";
+import { applyStaticText, asLanguage, currentLanguage, hasKey, languageName, setLanguage, t } from "./i18n";
 import { copyPayloads, renderMarkdown } from "./render";
 import { isHelpOpen, openHelp } from "./help-view";
 import { isHistoryOpen, openHistory } from "./history-view";
-import { closePicture, holdOriginal, isPictureOpen, onSelectionChanged, openPicture, pictureTarget, savePictureToHistory } from "./picture-view";
+import { closePicture, holdOriginal, isPictureOpen, onSelectionChanged, openPicture, pictureTarget, refreshPictureText, savePictureToHistory } from "./picture-view";
 import { isSettingsOpen, openSettings, syncClipboardWatch } from "./settings-view";
 import { initial, noEngineText, statusText, update, type Effect, type Event, type State } from "./state";
 import { applyLayout, revealWithTheme } from "./theme";
@@ -114,8 +114,9 @@ function run(fx: Effect): void {
 
 // ---- Rendering ----
 
-const langName = (code: string) => langs.sources.find((l) => l.code === code)?.name ?? code;
-const targetName = (tag: string) => langs.targets.find((t) => t.tag === tag)?.name ?? tag;
+// Language names follow the interface language; the backend's English name is the fallback.
+const langName = (code: string) => languageName(code, langs.sources.find((l) => l.code === code)?.name ?? code);
+const targetName = (tag: string) => languageName(tag, langs.targets.find((l) => l.tag === tag)?.name ?? tag);
 
 // Short badge labels by base language; others show their code.
 const SHORT: Record<string, string> = { en: "EN", zh: "中文" };
@@ -629,6 +630,12 @@ function initialEngine(s: api.Settings, engines: api.EngineInfo[]): string {
 const option = (value: string, text: string, disabled = false) =>
   Object.assign(document.createElement("option"), { value, textContent: text, disabled });
 
+/** The target menu (also the picture's): index.html's hidden placeholder, then every target by name. */
+function fillTargets(): void {
+  const placeholder = el.target.querySelector('option[value=""]');
+  el.target.replaceChildren(...(placeholder ? [placeholder] : []), ...langs.targets.map((l) => option(l.tag, targetName(l.tag))));
+}
+
 function fillEngines(engines: api.EngineInfo[]): void {
   engineNames.clear();
   for (const e of engines) engineNames.set(e.id, e.name);
@@ -639,6 +646,8 @@ function fillEngines(engines: api.EngineInfo[]): void {
 // After settings or keys changed: reload engines and debounce, keep the current engine if still usable.
 async function refreshEngines(): Promise<void> {
   const [settingsDto, engines] = await Promise.all([api.getSettings(), api.listEngines()]);
+  // The engine names below come from the backend, which switched language with the save.
+  if (asLanguage(settingsDto.ui_language_resolved) !== currentLanguage()) switchLanguage(settingsDto.ui_language_resolved);
   debounceMs = settingsDto.debounce_ms;
   pictureSettings = settingsDto;
   dispatch({ type: "settingsChanged", autoCopy: settingsDto.auto_copy });
@@ -655,6 +664,18 @@ async function refreshEngines(): Promise<void> {
 function applyLanguage(resolved: string | undefined): void {
   setLanguage(asLanguage(resolved));
   applyStaticText();
+}
+
+/** A save changed the interface language: everything drawn in the old one is drawn again, without a reload.
+ *  (applyStaticText also put index.html's text back on the clipboard marker, which setClipMarker redraws.) */
+function switchLanguage(resolved: string | undefined): void {
+  applyLanguage(resolved);
+  fillTargets();
+  setClipMarker(clipOn);
+  refreshPictureText();
+  // The no-engine placeholder is painted once per output; paint it again.
+  paintedKey = null;
+  render();
 }
 
 async function start(): Promise<void> {
@@ -674,7 +695,7 @@ async function start(): Promise<void> {
   debounceMs = settingsDto.debounce_ms;
   pictureSettings = settingsDto;
   setClipMarker(settingsDto.clipboard_watch, settingsDto.clipboard_shortcut);
-  el.target.append(...langs.targets.map((t) => option(t.tag, t.name)));
+  fillTargets();
   fillEngines(engines);
   state = initial(engines.filter(usable).map((e) => e.id), initialEngine(settingsDto, engines), settingsDto.auto_copy);
   // Text pasted while the calls above were in flight went into the state just replaced.

@@ -146,6 +146,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   "settings.save": "保存",
   "settings.cancel": "取消",
   "settings.appearance": "外观",
+  "settings.uiLanguage": "界面语言",
+  "settings.uiLanguageSystem": "跟随系统",
   "settings.colourMode": "颜色模式",
   "settings.modeSystem": "跟随系统",
   "settings.modeLight": "浅色",

@@ -71,6 +71,7 @@ describe("rowsToSettings", () => {
     clipboard_remote: true,
     picture_reader: "ai",
     picture_ai_engine: "openai:p1",
+    ui_language: "zh-Hans",
   };
   it("overlays the edited fields and keeps the rest of the base", () => {
     const s = rowsToSettings(base, rows);
@@ -89,6 +90,14 @@ describe("rowsToSettings", () => {
     expect(s.clipboard_remote).toBe(true);
     expect(s.picture_reader).toBe("ai");
     expect(s.picture_ai_engine).toBe("openai:p1");
+    expect(s.ui_language).toBe("zh-Hans");
+  });
+  it("never sends the resolved interface language back", () => {
+    const dto = { ...base, ui_language: "system" as const, ui_language_resolved: "zh-Hans" as const, keys_set: {}, shortcut_error: null };
+    const s = rowsToSettings(dto, { ...rows, ui_language: "system" });
+    expect(s.ui_language).toBe("system");
+    expect("ui_language_resolved" in s).toBe(false);
+    expect("keys_set" in s).toBe(false);
   });
   it("trims the font names and clamps the text size", () => {
     expect(rowsToSettings(base, rows).ui_font).toBe("Segoe UI");
@@ -139,7 +148,7 @@ describe("defaultEngineChoices", () => {
 });
 
 describe("rowsToSettings extras", () => {
-  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", deepseek_model: "d", openai_profiles: [], proxy_url: null, auto_copy: true, theme_mode: "system" as const, accent: "#0A64D6", ui_font: "", code_font: "", font_size: 15, layout: "stacked" as const, clipboard_watch: false, clipboard_shortcut: "Ctrl+Alt+T", clipboard_remote: false, picture_reader: "windows", picture_ai_engine: null };
+  const rows = { rules: [], fallback_target: "en-US", fallback_target_alt: "zh-Hans", default_engine: "claude", debounce_ms: 700, claude_model: "m", deepseek_model: "d", openai_profiles: [], proxy_url: null, auto_copy: true, theme_mode: "system" as const, accent: "#0A64D6", ui_font: "", code_font: "", font_size: 15, layout: "stacked" as const, clipboard_watch: false, clipboard_shortcut: "Ctrl+Alt+T", clipboard_remote: false, picture_reader: "windows", picture_ai_engine: null, ui_language: "en" as const };
   it("drops keys_set from the payload", () => {
     const s = rowsToSettings({ ...base, keys_set: { claude: true } }, rows);
     expect("keys_set" in s).toBe(false);

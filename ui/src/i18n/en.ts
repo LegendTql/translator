@@ -144,6 +144,8 @@ export const en = {
   "settings.save": "Save",
   "settings.cancel": "Cancel",
   "settings.appearance": "Appearance",
+  "settings.uiLanguage": "Interface language",
+  "settings.uiLanguageSystem": "Follow Windows",
   "settings.colourMode": "Colour mode",
   "settings.modeSystem": "System",
   "settings.modeLight": "Light",
