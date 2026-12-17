@@ -152,21 +152,21 @@ messages! {
     CodeBlockMoved => "A code block was moved to the end", "有代码块被移到了末尾";
 
     // Settings.
-    DuplicateRule => "{source} has more than one rule", "{source} 有不止一条规则";
+    DuplicateRule => "{source} has more than one rule", "{source} 的规则重复了";
     SelfRule => "Rule {source} → {target} translates a language into itself", "规则 {source} → {target} 的原文和译文是同一种语言";
-    FallbacksSameLanguage => "The two fallback targets must be different languages", "两个备用目标语言必须不同";
-    DebounceOutOfRange => "Debounce must be between 200 and 5000 ms", "停顿等待时间必须在 200 到 5000 毫秒之间";
+    FallbacksSameLanguage => "The two fallback targets must be different languages", "两个备用语言必须是不同的语言";
+    DebounceOutOfRange => "Debounce must be between 200 and 5000 ms", "翻译延迟必须在 200 到 5000 毫秒之间";
     IncompleteProfile => "OpenAI-compatible profile \"{name}\" needs a name, base URL and model",
         "OpenAI 兼容配置“{name}”需要填写名称、Base URL 和模型";
     EmptyDeepSeekModel => "DeepSeek model can't be empty", "DeepSeek 模型不能为空";
     InvalidProxy => "Proxy must start with http://, https:// or socks5://", "代理地址必须以 http://、https:// 或 socks5:// 开头";
-    InvalidThemeMode => "Theme must be system, light or dark", "主题只能是跟随系统、浅色或深色";
+    InvalidThemeMode => "Theme must be system, light or dark", "颜色模式只能是跟随系统、浅色或深色";
     InvalidAccent => "Accent must be a colour like #0A64D6", "强调色必须是 #0A64D6 这样的颜色值";
     FontSizeOutOfRange => "Text size must be between 12 and 20", "字号必须在 12 到 20 之间";
     InvalidLayout => "Layout must be stacked or side", "布局只能是上下或左右";
     InvalidFontName => "Font name contains characters that aren't allowed", "字体名称中含有不允许的字符";
     InvalidShortcut => "Shortcut must be at most 50 characters with no control characters", "快捷键最多 50 个字符，且不能含有控制字符";
-    InvalidPictureReader => "Picture reader must be windows or ai", "图片识别方式只能是 Windows 或 AI";
+    InvalidPictureReader => "Picture reader must be windows or ai", "文字识别方式只能是 Windows 或 AI";
     InvalidPictureEngine => "The picture AI engine must be Claude or an OpenAI-compatible profile that exists",
         "图片 AI 引擎必须是 Claude 或一个已有的 OpenAI 兼容配置";
     InvalidUiLanguage => "Interface language must be system, en or zh-Hans", "界面语言只能是跟随系统、English 或简体中文";

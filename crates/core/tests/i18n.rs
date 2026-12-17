@@ -61,6 +61,13 @@ fn every_rust_message_has_both_languages() {
         assert!(has_cjk(zh), "{m:?} has no Chinese: {zh}");
         assert!(!has_cjk(en), "{m:?} English has Chinese: {en}");
         assert_eq!(params(en), params(zh), "{m:?}");
+        // Full-width punctuation next to Chinese: no ASCII , : ; ( ) ? ! . beside a Chinese character.
+        let chars: Vec<char> = zh.chars().collect();
+        for w in chars.windows(2) {
+            let ascii = |c: char| ",:;()?!.".contains(c);
+            let cjk = |c: char| ('\u{4e00}'..='\u{9fff}').contains(&c);
+            assert!(!((cjk(w[0]) && ascii(w[1])) || (ascii(w[0]) && cjk(w[1]))), "{m:?}: {zh}");
+        }
     }
 }
 

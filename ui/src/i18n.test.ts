@@ -74,6 +74,12 @@ describe("i18n", () => {
     }
   });
 
+  it("Chinese sentences use full-width punctuation", () => {
+    for (const key of Object.keys(en) as MessageKey[]) {
+      expect(zhHans[key], key).not.toMatch(/[\u4e00-\u9fff][,:;()?!.]|[,:;(?!][\u4e00-\u9fff]/);
+    }
+  });
+
   it("index.html has no visible English text outside data-i18n", () => {
     document.documentElement.innerHTML = new DOMParser().parseFromString(html, "text/html").documentElement.innerHTML;
     setLanguage("zh-Hans");

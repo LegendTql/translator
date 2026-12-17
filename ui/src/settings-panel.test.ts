@@ -516,7 +516,7 @@ describe("settings panel in Chinese", () => {
     expect(sheet.getAttribute("aria-label")).toBe("设置");
     expect(sheet.querySelector("h2")!.textContent).toBe("设置");
     const titles = [...sheet.querySelectorAll("section > h3")].map((h) => h.textContent);
-    expect(titles).toEqual(["外观", "语言对规则", "备用语言", "引擎", "网络", "剪贴板", "图片", "行为"]);
+    expect(titles).toEqual(["外观", "语言对规则", "备用语言", "引擎", "网络", "剪贴板", "图片", "常规"]);
     expect([...sheet.querySelectorAll(":scope > .actions button")].map((b) => b.textContent)).toEqual(["取消", "保存"]);
     expect(fieldIn(section("外观"), "颜色模式")).toBeTruthy();
     expect([...section("外观").querySelectorAll(".toggle button")].map((b) => b.textContent)).toEqual(["跟随系统", "浅色", "深色", "上下", "左右"]);
