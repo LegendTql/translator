@@ -104,3 +104,21 @@ fn token_like_source_text_is_protected() {
     let back = detokenize(&t.text, &t.tags);
     assert_eq!(segment_to_markdown(&segs[0], &back), "see [[2]] and ⟦0⟧");
 }
+
+#[test]
+fn formulas_are_single_tokens() {
+    let md = "Let $a<b$ and \\(c & d\\) be\n\n$$\nx * y\n$$\n";
+    let segs = to_segments(md);
+    assert_eq!(segs.len(), 2);
+    let t = tokenize(&segs[0].html);
+    assert_eq!(t.text, "Let ⟦0⟧ and ⟦1⟧ be");
+    let display = tokenize(&segs[1].html);
+    assert_eq!(display.text, "⟦0⟧");
+    assert!(!display.has_text());
+    for seg in &segs {
+        let t = tokenize(&seg.html);
+        let back = detokenize(&t.text, &t.tags);
+        assert_eq!(segment_to_markdown(seg, &back), segment_to_markdown(seg, &seg.html));
+    }
+    assert_eq!(segment_to_markdown(&segs[0], &detokenize("设 ⟦1⟧ 和 ⟦0⟧", &t.tags)), "设 \\(c & d\\) 和 $a<b$");
+}
