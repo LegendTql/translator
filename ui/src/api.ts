@@ -43,11 +43,15 @@ export interface Settings {
   picture_reader: string;
   /** `null`, `"claude"` or `"openai:<profile id>"`. */
   picture_ai_engine: string | null;
+  /** Interface language: follow Windows, English or Simplified Chinese. */
+  ui_language: "system" | "en" | "zh-Hans";
 }
 export interface SettingsDto extends Settings {
   keys_set: Record<string, boolean>;
   /** Why the saved shortcut is not registered, if it is not. Never saved. */
   shortcut_error: string | null;
+  /** `ui_language` with "Follow Windows" resolved. Never saved. */
+  ui_language_resolved: "en" | "zh-Hans";
 }
 export interface Languages {
   sources: { code: string; name: string }[];

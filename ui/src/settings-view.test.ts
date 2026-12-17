@@ -26,6 +26,7 @@ const base: Settings = {
   clipboard_remote: false,
   picture_reader: "windows",
   picture_ai_engine: null,
+  ui_language: "en",
 };
 
 describe("addRule", () => {

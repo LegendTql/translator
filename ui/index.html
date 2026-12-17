@@ -16,45 +16,45 @@
         </svg>
         <span id="status" class="badge" role="note" data-tauri-drag-region hidden></span>
         <span id="status-hint" class="hint" data-tauri-drag-region hidden></span>
-        <span id="busy" class="busy" data-tauri-drag-region hidden>translating…</span>
+        <span id="busy" class="busy" data-tauri-drag-region hidden data-i18n="main.busy">translating…</span>
         <span class="spacer" data-tauri-drag-region></span>
-        <select id="target" class="quiet" title="Target language" aria-label="Target language">
-          <option value="" disabled hidden>Target</option>
+        <select id="target" class="quiet" title="Target language" aria-label="Target language" data-i18n-title="main.target" data-i18n-aria-label="main.target">
+          <option value="" disabled hidden data-i18n="main.targetPlaceholder">Target</option>
         </select>
-        <label for="engine" class="label">Engine</label>
-        <select id="engine" title="Engine (Ctrl+E)"></select>
-        <button id="open-image" class="icon" title="Open image (Ctrl+O)" aria-label="Open image">
+        <label for="engine" class="label" data-i18n="main.engine">Engine</label>
+        <select id="engine" title="Engine (Ctrl+E)" data-i18n-title="main.engineTitle"></select>
+        <button id="open-image" class="icon" title="Open image (Ctrl+O)" aria-label="Open image" data-i18n-title="main.openImageTitle" data-i18n-aria-label="main.openImage">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="4" width="18" height="16" rx="2" />
             <circle cx="9" cy="10" r="1.5" />
             <path d="M21 16l-5-5-9 9" />
           </svg>
         </button>
-        <button id="history" class="icon" title="History (Ctrl+H)" aria-label="History">
+        <button id="history" class="icon" title="History (Ctrl+H)" aria-label="History" data-i18n-title="main.historyTitle" data-i18n-aria-label="main.history">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="9" />
             <path d="M12 7v5l3 2" />
           </svg>
         </button>
-        <button id="help" class="icon" title="Help (F1)" aria-label="Help">
+        <button id="help" class="icon" title="Help (F1)" aria-label="Help" data-i18n-title="main.helpTitle" data-i18n-aria-label="main.help">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="9" />
             <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7" />
             <path d="M12 17h.01" />
           </svg>
         </button>
-        <button id="settings" class="icon" title="Settings (Ctrl+,)" aria-label="Settings">
+        <button id="settings" class="icon" title="Settings (Ctrl+,)" aria-label="Settings" data-i18n-title="main.settingsTitle" data-i18n-aria-label="main.settings">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
           </svg>
         </button>
-        <button id="minimize" class="icon win" type="button" title="Minimize" aria-label="Minimize">
+        <button id="minimize" class="icon win" type="button" title="Minimize" aria-label="Minimize" data-i18n-title="main.minimize" data-i18n-aria-label="main.minimize">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <path d="M5 12h14" />
           </svg>
         </button>
-        <button id="close" class="icon win close" type="button" title="Close" aria-label="Close">
+        <button id="close" class="icon win close" type="button" title="Close" aria-label="Close" data-i18n-title="main.close" data-i18n-aria-label="main.close">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
@@ -70,6 +70,8 @@
             spellcheck="false"
             aria-label="Text to translate"
             placeholder="Type or paste text (Ctrl+Enter translates and saves)"
+            data-i18n-aria-label="main.input"
+            data-i18n-placeholder="main.inputPlaceholder"
           ></textarea>
         </div>
         <div
@@ -80,6 +82,7 @@
           aria-orientation="horizontal"
           aria-controls="input"
           aria-label="Resize input and output"
+          data-i18n-aria-label="main.splitter"
           aria-valuemin="20"
           aria-valuemax="70"
         ></div>
@@ -87,28 +90,28 @@
           <div id="output" class="output" aria-live="polite"></div>
           <div class="lines">
             <div id="error" class="error" role="alert" hidden></div>
-            <div id="truncated" class="truncated" hidden>(translation cut off)</div>
+            <div id="truncated" class="truncated" hidden data-i18n="main.truncated">(translation cut off)</div>
             <ul id="notices" class="notices"></ul>
           </div>
         </section>
       </main>
       <!-- The picture view (picture-view.ts): replaces the stack and the footer while a picture is open. -->
-      <section id="picture" class="picture" aria-label="Picture" tabindex="-1" hidden>
-        <div class="picture-stage"><canvas id="picture-canvas" role="img" aria-label="Translated picture"></canvas></div>
+      <section id="picture" class="picture" aria-label="Picture" data-i18n-aria-label="picture.section" tabindex="-1" hidden>
+        <div class="picture-stage"><canvas id="picture-canvas" role="img" aria-label="Translated picture" data-i18n-aria-label="picture.canvas"></canvas></div>
         <div class="picture-lines">
           <div id="picture-status" class="picture-status" aria-live="polite"></div>
-          <div id="picture-note" class="picture-note" hidden>Windows can't read Chinese in pictures yet: add Chinese (Simplified) in Windows Settings › Time &amp; language › Language.</div>
+          <div id="picture-note" class="picture-note" hidden data-i18n="picture.noChinese">Windows can't read Chinese in pictures yet: add Chinese (Simplified) in Windows Settings › Time &amp; language › Language.</div>
           <div class="picture-error-line">
             <div id="picture-error" class="error" role="alert" hidden></div>
-            <button id="picture-fallback" type="button" hidden>Read with Windows instead</button>
+            <button id="picture-fallback" type="button" hidden data-i18n="picture.fallback">Read with Windows instead</button>
           </div>
         </div>
         <div class="picture-bar">
-          <button id="picture-original" type="button" aria-pressed="false" title="Show the original picture while held">Hold Space: original</button>
+          <button id="picture-original" type="button" aria-pressed="false" title="Show the original picture while held" data-i18n="picture.original" data-i18n-title="picture.originalTitle">Hold Space: original</button>
           <span class="spacer"></span>
-          <button id="picture-copy-image" type="button" class="primary">Copy image</button>
-          <button id="picture-save" type="button">Save</button>
-          <button id="picture-copy-text" type="button">Copy text</button>
+          <button id="picture-copy-image" type="button" class="primary" data-i18n="picture.copyImage">Copy image</button>
+          <button id="picture-save" type="button" data-i18n="picture.save">Save</button>
+          <button id="picture-copy-text" type="button" data-i18n="picture.copyText">Copy text</button>
         </div>
       </section>
       <input
@@ -119,8 +122,8 @@
       />
       <footer class="foot">
         <span class="spacer"></span>
-        <button id="clip-watch" type="button" aria-pressed="false" title="Translate copied text: off">Clipboard off</button>
-        <button id="layout" class="icon" type="button" title="Switch layout" aria-label="Switch layout">
+        <button id="clip-watch" type="button" aria-pressed="false" title="Translate copied text: off" data-i18n="clip.off" data-i18n-title="clip.titleOff">Clipboard off</button>
+        <button id="layout" class="icon" type="button" title="Switch layout" aria-label="Switch layout" data-i18n-title="main.layout" data-i18n-aria-label="main.layout">
           <!-- The icon shows the layout a click switches to. -->
           <svg class="to-side" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="4" width="8" height="16" rx="1.5" /><rect x="13" y="4" width="8" height="16" rx="1.5" />
@@ -129,12 +132,12 @@
             <rect x="4" y="3" width="16" height="8" rx="1.5" /><rect x="4" y="13" width="16" height="8" rx="1.5" />
           </svg>
         </button>
-        <div class="toggle" role="group" aria-label="Output view (Ctrl+M)">
-          <button id="view-rendered" type="button" title="Rendered (Ctrl+M)">Rendered</button>
-          <button id="view-markdown" type="button" title="Markdown (Ctrl+M)">Markdown</button>
+        <div class="toggle" role="group" aria-label="Output view (Ctrl+M)" data-i18n-aria-label="main.outputView">
+          <button id="view-rendered" type="button" title="Rendered (Ctrl+M)" data-i18n="main.rendered" data-i18n-title="main.renderedTitle">Rendered</button>
+          <button id="view-markdown" type="button" title="Markdown (Ctrl+M)" data-i18n="main.markdown" data-i18n-title="main.markdownTitle">Markdown</button>
         </div>
-        <button id="copy-formatted" type="button" title="Copy formatted (Ctrl+Alt+C)">Copy formatted</button>
-        <button id="copy" type="button" class="primary" title="Copy Markdown (Ctrl+Shift+C)">Copy</button>
+        <button id="copy-formatted" type="button" title="Copy formatted (Ctrl+Alt+C)" data-i18n="main.copyFormatted" data-i18n-title="main.copyFormattedTitle">Copy formatted</button>
+        <button id="copy" type="button" class="primary" title="Copy Markdown (Ctrl+Shift+C)" data-i18n="main.copy" data-i18n-title="main.copyTitle">Copy</button>
       </footer>
       <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
     </div>

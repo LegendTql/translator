@@ -1,0 +1,57 @@
+// Simplified Chinese. Typed against the English table, so a missing key fails `tsc`.
+import type { en } from "./en";
+
+export const zhHans: Record<keyof typeof en, string> = {
+  // ---- Main window (index.html and main.ts) ----
+  "main.busy": "翻译中…",
+  "main.target": "目标语言",
+  "main.targetPlaceholder": "目标语言",
+  "main.engine": "引擎",
+  "main.engineTitle": "引擎（Ctrl+E）",
+  "main.engineNoKey": "{name}（未设置密钥）",
+  "main.openImage": "打开图片",
+  "main.openImageTitle": "打开图片（Ctrl+O）",
+  "main.history": "历史记录",
+  "main.historyTitle": "历史记录（Ctrl+H）",
+  "main.help": "帮助",
+  "main.helpTitle": "帮助（F1）",
+  "main.settings": "设置",
+  "main.settingsTitle": "设置（Ctrl+,）",
+  "main.minimize": "最小化",
+  "main.close": "关闭",
+  "main.input": "要翻译的文本",
+  "main.inputPlaceholder": "输入或粘贴文本（Ctrl+Enter 立即翻译并保存）",
+  "main.splitter": "调整输入区和输出区的大小",
+  "main.truncated": "（译文被截断）",
+  "main.layout": "切换布局",
+  "main.outputView": "输出视图（Ctrl+M）",
+  "main.rendered": "预览",
+  "main.renderedTitle": "预览（Ctrl+M）",
+  "main.markdown": "Markdown",
+  "main.markdownTitle": "Markdown 源码（Ctrl+M）",
+  "main.copyFormatted": "带格式复制",
+  "main.copyFormattedTitle": "带格式复制（Ctrl+Alt+C）",
+  "main.copy": "复制",
+  "main.copyTitle": "复制 Markdown（Ctrl+Shift+C）",
+  "main.copied": "已复制",
+  "main.startupFailed": "启动失败：{error}",
+
+  // ---- Clipboard translation (the footer marker) ----
+  "clip.on": "● 剪贴板：开",
+  "clip.off": "剪贴板：关",
+  "clip.titleOn": "翻译复制的文本：已开启",
+  "clip.titleOff": "翻译复制的文本：已关闭",
+  "clip.titleOnShortcut": "翻译复制的文本：已开启（{shortcut}）",
+  "clip.titleOffShortcut": "翻译复制的文本：已关闭（{shortcut}）",
+
+  // ---- Picture view (index.html) ----
+  "picture.section": "图片",
+  "picture.canvas": "翻译后的图片",
+  "picture.noChinese": "Windows 暂时无法识别图片中的中文：请在 Windows 设置 › 时间和语言 › 语言 中添加简体中文。",
+  "picture.fallback": "改用 Windows 识别",
+  "picture.original": "按住 Space：原图",
+  "picture.originalTitle": "按住时显示原图",
+  "picture.copyImage": "复制图片",
+  "picture.save": "保存",
+  "picture.copyText": "复制文字",
+};

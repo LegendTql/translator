@@ -29,6 +29,8 @@ const settingsDto = {
   clipboard_remote: false,
   picture_reader: "windows",
   picture_ai_engine: null,
+  ui_language: "en",
+  ui_language_resolved: "en",
   shortcut_error: null,
   keys_set: { claude: true },
 };
@@ -375,7 +377,7 @@ describe("main", () => {
       // Switched at once, before the save finishes.
       expect(root.getAttribute("data-layout")).toBe("side");
       await flush();
-      const { keys_set: _k, shortcut_error: _e, ...saved } = settingsDto;
+      const { keys_set: _k, shortcut_error: _e, ui_language_resolved: _l, ...saved } = settingsDto;
       expect(api.saveSettings).toHaveBeenCalledWith({ ...saved, layout: "side" });
       expect(splitter().getAttribute("aria-orientation")).toBe("vertical");
     });

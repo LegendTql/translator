@@ -8,6 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as api from "./api";
 import { acceptClip } from "./clipboard";
 import { attachJump, type Jump } from "./jump";
+import { applyStaticText, asLanguage, setLanguage, t } from "./i18n";
 import { copyPayloads, renderMarkdown } from "./render";
 import { isHelpOpen, openHelp } from "./help-view";
 import { isHistoryOpen, openHistory } from "./history-view";
@@ -292,7 +293,7 @@ async function toggleLayout(): Promise<void> {
   const next = before === "side" ? "stacked" : "side";
   applyLayout(next);
   try {
-    const { keys_set: _keys, shortcut_error: _err, ...saved } = await api.getSettings();
+    const { keys_set: _keys, shortcut_error: _err, ui_language_resolved: _lang, ...saved } = await api.getSettings();
     await api.saveSettings({ ...saved, layout: next });
   } catch (err) {
     console.error("saving the layout failed:", err);
@@ -629,7 +630,7 @@ function fillEngines(engines: api.EngineInfo[]): void {
   engineNames.clear();
   for (const e of engines) engineNames.set(e.id, e.name);
   // replaceChildren resets the selection; render() (via the dispatch that follows) restores state.engine.
-  el.engine.replaceChildren(...engines.map((e) => option(e.id, usable(e) ? e.name : `${e.name} (no key)`, !usable(e))));
+  el.engine.replaceChildren(...engines.map((e) => option(e.id, usable(e) ? e.name : t("main.engineNoKey", { name: e.name }), !usable(e))));
 }
 
 // After settings or keys changed: reload engines and debounce, keep the current engine if still usable.
@@ -647,9 +648,16 @@ async function refreshEngines(): Promise<void> {
   engineToPicture();
 }
 
+/** The interface language from the saved settings, put into the page's own text. */
+function applyLanguage(resolved: string | undefined): void {
+  setLanguage(asLanguage(resolved));
+  applyStaticText();
+}
+
 async function start(): Promise<void> {
-  // First: the card is hidden (data-loading) until the saved theme is applied, so it never flashes the defaults.
-  const saved = api.getSettings();
+  // First: the card is hidden (data-loading) until the saved theme and language are applied, so it never
+  // flashes the defaults.
+  const saved = api.getSettings().then((dto) => (applyLanguage(dto.ui_language_resolved), dto));
   revealWithTheme(saved).catch((err) => console.error("applying the theme failed:", err));
   wire();
   await api.onTranslation((seq, u) => dispatch({ type: "translation", seq, update: u }));
@@ -679,5 +687,5 @@ async function start(): Promise<void> {
 
 start().catch((err) => {
   console.error("startup failed:", err);
-  el.output.textContent = `Startup failed: ${String(err)}`;
+  el.output.textContent = t("main.startupFailed", { error: String(err) });
 });

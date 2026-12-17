@@ -25,6 +25,8 @@ const dto = {
   clipboard_remote: false,
   picture_reader: "windows",
   picture_ai_engine: null,
+  ui_language: "en" as "system" | "en" | "zh-Hans",
+  ui_language_resolved: "en" as "en" | "zh-Hans",
   shortcut_error: null as string | null,
   keys_set: { claude: false, google: false, deepseek: false, deepl: false },
 };
