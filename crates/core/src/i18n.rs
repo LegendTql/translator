@@ -135,6 +135,7 @@ messages! {
     Unavailable => "{engine} is unavailable right now — try again later or switch engine (Ctrl+E)",
         "{engine} 暂时无法使用，请稍后再试或切换引擎（Ctrl+E）";
     UnexpectedResponse => "unexpected response", "返回内容异常";
+    UnknownError => "unknown error", "未知错误";
     QuotaUsedUp => "monthly character quota used up", "本月字符额度已用完";
     ReplyNotUnderstood => "the reply could not be understood", "无法解析返回的内容";
     ReplyCutOff => "the reply was cut off", "回复被截断了";
@@ -155,7 +156,7 @@ messages! {
     DuplicateRule => "{source} has more than one rule", "{source} 的规则重复了";
     SelfRule => "Rule {source} → {target} translates a language into itself", "规则 {source} → {target} 的原文和译文是同一种语言";
     FallbacksSameLanguage => "The two fallback targets must be different languages", "两个备用语言必须是不同的语言";
-    DebounceOutOfRange => "Debounce must be between 200 and 5000 ms", "翻译延迟必须在 200 到 5000 毫秒之间";
+    DebounceOutOfRange => "Debounce must be between 200 and 5000 ms", "自动翻译延迟必须在 200 到 5000 毫秒之间";
     IncompleteProfile => "OpenAI-compatible profile \"{name}\" needs a name, base URL and model",
         "OpenAI 兼容配置“{name}”需要填写名称、Base URL 和模型";
     EmptyDeepSeekModel => "DeepSeek model can't be empty", "DeepSeek 模型不能为空";
@@ -174,7 +175,7 @@ messages! {
 
     // History.
     HistoryEmpty => "Nothing to save: the text or its translation is empty", "没有可保存的内容：原文或译文为空";
-    HistoryUnreadable => "History couldn't be read, so it was not overwritten", "无法读取历史记录，因此没有覆盖它";
+    HistoryUnreadable => "History couldn't be read, so it was not overwritten", "无法读取历史记录，为避免丢失数据，未写入";
     HistoryEntryGone => "That history entry no longer exists", "这条历史记录已不存在";
 
     // Pictures.

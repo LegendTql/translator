@@ -8,6 +8,7 @@ use super::{
     check_input, map_http_status, map_reqwest_error, system_prompt, Chunk, ChunkStream,
     EngineError, TranslateRequest, Translator,
 };
+use crate::i18n::Msg;
 
 const NAME: &str = "Claude";
 const API_VERSION: &str = "2023-06-01";
@@ -81,7 +82,7 @@ impl Translator for ClaudeEngine {
                     Step::Finish(if truncated { vec![Chunk::Truncated] } else { vec![] })
                 }
                 Some("error") => {
-                    let msg = v["error"]["message"].as_str().unwrap_or("unknown error");
+                    let msg = v["error"]["message"].as_str().unwrap_or(Msg::UnknownError.text());
                     Step::Fail(EngineError::Api(NAME.into(), msg.into()))
                 }
                 _ => Step::Emit(vec![]),

@@ -1,25 +1,39 @@
-//! The interface language is process-wide: tests that switch it hold `LANG_LOCK` and put English back.
+//! The interface language is process-wide, and the tests in this binary run in parallel. Every test whose
+//! result depends on the language holds `LANG_LOCK` for its whole length (`lock()`), and switches the language
+//! only through `in_lang`, which puts English back.
 
 use std::collections::BTreeSet;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use translator_core::i18n::{resolve, set_ui_lang, ui_lang, Msg, UiLang};
 use translator_core::{EngineError, HistoryError, SettingsError};
 
 static LANG_LOCK: Mutex<()> = Mutex::new(());
 
-/// Runs `f` with the language set to `l`, then puts English back (even if `f` panics).
-fn in_lang<T>(l: UiLang, f: impl FnOnce() -> T) -> T {
-    struct Reset;
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            set_ui_lang(UiLang::En);
-        }
-    }
-    let _guard = LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let _reset = Reset;
-    set_ui_lang(l);
+/// Held for a whole test: no other test can switch the language meanwhile.
+fn lock() -> MutexGuard<'static, ()> {
+    LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Runs `f` with the language set to `l`, then puts English back (even if `f` panics). The caller holds
+/// `lock()`, which the guard argument proves.
+fn in_lang<T>(_held: &MutexGuard<'static, ()>, l: UiLang, f: impl FnOnce() -> T) -> T {
+    let _reset = switch_to(l);
     f()
+}
+
+/// Puts English back when dropped.
+struct Reset;
+impl Drop for Reset {
+    fn drop(&mut self) {
+        set_ui_lang(UiLang::En);
+    }
+}
+
+/// Sets the language until the returned guard drops (for async tests, which hold `lock()` throughout).
+fn switch_to(l: UiLang) -> Reset {
+    set_ui_lang(l);
+    Reset
 }
 
 fn params(s: &str) -> BTreeSet<String> {
@@ -83,20 +97,21 @@ fn fill_substitutes_named_params_once() {
 
 #[test]
 fn the_language_defaults_to_english() {
-    let _guard = LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _held = lock();
     assert_eq!(ui_lang(), UiLang::En);
 }
 
 #[test]
 fn engine_error_messages_follow_ui_lang() {
+    let held = lock();
     let e = EngineError::Unreachable("https://api.anthropic.com".into());
-    let zh = in_lang(UiLang::ZhHans, || e.to_string());
+    let zh = in_lang(&held, UiLang::ZhHans, || e.to_string());
     assert_eq!(zh, "无法连接 https://api.anthropic.com，请检查网络连接或代理（设置 › 网络）");
-    let en = in_lang(UiLang::En, || e.to_string());
+    let en = in_lang(&held, UiLang::En, || e.to_string());
     assert_eq!(en, "Can't reach https://api.anthropic.com — check your internet connection or proxy (Settings › Network)");
 
     let local = EngineError::Unreachable("http://localhost:11434/v1".into());
-    assert!(has_cjk(&in_lang(UiLang::ZhHans, || local.to_string())));
+    assert!(has_cjk(&in_lang(&held, UiLang::ZhHans, || local.to_string())));
     for e in [
         EngineError::MissingKey("Claude".into()),
         EngineError::InvalidKey("Claude".into()),
@@ -107,12 +122,12 @@ fn engine_error_messages_follow_ui_lang() {
         EngineError::Interrupted("Claude".into()),
         EngineError::Unavailable("DeepL".into()),
     ] {
-        let zh = in_lang(UiLang::ZhHans, || e.to_string());
+        let zh = in_lang(&held, UiLang::ZhHans, || e.to_string());
         assert!(has_cjk(&zh), "{e:?}: {zh}");
         assert!(!has_cjk(&e.to_string()), "{e:?}");
     }
     assert_eq!(
-        in_lang(UiLang::ZhHans, || EngineError::Api("Claude".into(), "boom".into()).to_string()),
+        in_lang(&held, UiLang::ZhHans, || EngineError::Api("Claude".into(), "boom".into()).to_string()),
         "Claude 出错：boom"
     );
     assert_eq!(ui_lang(), UiLang::En);
@@ -120,16 +135,18 @@ fn engine_error_messages_follow_ui_lang() {
 
 #[test]
 fn settings_and_history_errors_follow_ui_lang() {
-    let zh = in_lang(UiLang::ZhHans, || SettingsError::InvalidProxy.to_string());
+    let held = lock();
+    let zh = in_lang(&held, UiLang::ZhHans, || SettingsError::InvalidProxy.to_string());
     assert_eq!(zh, "代理地址必须以 http://、https:// 或 socks5:// 开头");
-    let zh = in_lang(UiLang::ZhHans, || HistoryError::Empty.to_string());
+    let zh = in_lang(&held, UiLang::ZhHans, || HistoryError::Empty.to_string());
     assert!(has_cjk(&zh), "{zh}");
     assert_eq!(SettingsError::InvalidProxy.to_string(), "Proxy must start with http://, https:// or socks5://");
 }
 
 #[test]
 fn proxy_errors_in_chinese_still_hide_the_password() {
-    let e = in_lang(UiLang::ZhHans, || translator_core::http_client(Some("http://user:pa ss@[bad")).unwrap_err());
+    let held = lock();
+    let e = in_lang(&held, UiLang::ZhHans, || translator_core::http_client(Some("http://user:pa ss@[bad")).unwrap_err());
     assert!(has_cjk(&e), "{e}");
     assert!(!e.contains("pa ss"), "{e}");
 }
@@ -140,4 +157,47 @@ fn messages_match_in_either_language() {
     assert!(Msg::SplitFailed.is(zh));
     assert!(Msg::SplitFailed.is(Msg::SplitFailed.text_in(UiLang::En)));
     assert!(!Msg::SplitFailed.is("something else"));
+}
+
+#[test]
+fn an_engine_error_without_a_message_is_unknown_error_in_chinese() {
+    use futures::StreamExt;
+    use translator_core::{http_client, ClaudeEngine, SourceChoice, SourceLang, TargetLang, TranslateRequest, Translator};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    // A runtime of its own: the language lock is a std Mutex, held for the whole test.
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let held = lock();
+    let e = in_lang(&held, UiLang::ZhHans, || {
+        rt.block_on(async {
+            let server = MockServer::start().await;
+            let body = "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}\n\n";
+            Mock::given(wiremock::matchers::method("POST"))
+                .respond_with(ResponseTemplate::new(200).insert_header("content-type", "text/event-stream").set_body_string(body))
+                .mount(&server)
+                .await;
+            let engine = ClaudeEngine {
+                base_url: server.uri(),
+                model: "m".into(),
+                api_key: Some("k".into()),
+                client: http_client(None).unwrap(),
+            };
+            let req = TranslateRequest {
+                text: "x".into(),
+                source: SourceChoice::Lang(SourceLang::parse("en").unwrap()),
+                target: TargetLang::parse("zh-Hans").unwrap(),
+            };
+            let mut stream = engine.translate(req).await.unwrap();
+            let mut error = None;
+            while let Some(item) = stream.next().await {
+                if let Err(e) = item {
+                    error = Some(e);
+                }
+            }
+            error.expect("an error event")
+        })
+    });
+    assert_eq!(e, EngineError::Api("Claude".into(), "未知错误".into()));
+    assert_eq!(in_lang(&held, UiLang::ZhHans, || e.to_string()), "Claude 出错：未知错误");
+    assert_eq!(Msg::UnknownError.text_in(UiLang::En), "unknown error");
 }
